@@ -25,7 +25,14 @@ eas login
 # 3. Enlazar este proyecto. Esto agrega el projectId al app.json.
 #    No lo escribas a mano: lo genera Expo y tiene que ser el suyo.
 eas init
+
+# 4. Encender las actualizaciones por aire. Agrega updates.url al
+#    app.json, que es lo unico que falta para que funcionen.
+eas update:configure
 ```
+
+Sin el paso 4 la aplicacion compila igual, pero cada corrección vuelve
+a costar un APK nuevo. Vale treinta segundos hacerlo ahora.
 
 ## Las variables de Supabase: el paso que se olvida
 
@@ -101,6 +108,62 @@ Es permanente **a partir de que se publique en Google Play**: desde
 ahí no se puede cambiar sin publicar otra aplicación distinta.
 Mientras solo se repartan APKs, cambiarlo no cuesta nada más que
 reinstalar.
+
+## Corregir sin volver a compilar
+
+La aplicación trae `expo-updates`. Eso permite mandar una corrección al
+teléfono del promotor sin pasarle otro APK: la próxima vez que abra la
+aplicación, ya trae el arreglo.
+
+```bash
+eas update --branch prueba --message "arreglo del contador de comida"
+```
+
+Tarda alrededor de un minuto. No hay que reinstalar nada.
+
+### Qué se puede mandar así y qué no
+
+| Cambio | ¿Basta con `eas update`? |
+|---|---|
+| Pantallas, textos, validaciones, cálculos | Sí |
+| Consultas a Supabase, reglas de negocio | Sí |
+| Un icono o una imagen | Sí |
+| Agregar un módulo nativo (ubicación en segundo plano, por ejemplo) | No, APK nuevo |
+| Cambiar permisos o `app.json` | No, APK nuevo |
+| Subir la versión del SDK de Expo | No, APK nuevo |
+
+La regla corta: si tocaste `app.json` o `package.json`, es APK nuevo.
+Si solo tocaste código dentro de `src/`, es `eas update`.
+
+No hay que acordarse de distinguirlo, porque la configuración ya lo
+resuelve sola. `app.json` usa `runtimeVersion` con política
+`fingerprint`: Expo calcula una huella del proyecto nativo, y si
+cambió, la actualización simplemente **no le llega** a los APK viejos
+en vez de llegarles y tumbarlos. Si mandas un `eas update` y notas que
+no aparece en los teléfonos, casi siempre es eso: hacía falta APK.
+
+### La actualización nunca entra a media jornada
+
+Está configurada para bajarse por detrás y aplicarse **en el siguiente
+arranque**, nunca mientras el promotor está trabajando. Abrir la
+aplicación jamás se queda esperando a la red: si no hay señal, abre con
+lo que ya tenía.
+
+### La regla que sí hay que respetar
+
+La aplicación guarda trabajo pendiente en el teléfono: respuestas sin
+mandar, fotos en cola, la jornada abierta. Un promotor puede recibir
+una actualización **con datos a medio enviar guardados**.
+
+Por eso, en una actualización por aire:
+
+- Agregar campos a lo que se guarda: **bien**.
+- Renombrar o quitar campos, o cambiar las llaves `tm.*` de
+  AsyncStorage: **no**, sin antes leer lo viejo y convertirlo.
+
+Si no se respeta, el promotor pierde lo que llevaba sin sincronizar y
+no hay forma de recuperarlo. Es el único riesgo real de esta función, y
+es evitable.
 
 ## La ubicación en segundo plano va en la SEGUNDA
 

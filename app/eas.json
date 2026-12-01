@@ -22,7 +22,8 @@
       "android": {
         "buildType": "apk"
       },
-      "environment": "preview"
+      "environment": "preview",
+      "autoIncrement": true
     },
     "produccion": {
       "distribution": "store",
