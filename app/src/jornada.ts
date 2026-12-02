@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { porQueFallo } from './porque'
 import { AppState } from 'react-native'
 import * as Location from 'expo-location'
 import { supabase } from './supabase'
@@ -253,7 +254,7 @@ export function useJornada() {
     })
     if (error || !data) {
       setEstado('cerrada')
-      setAviso('No se pudo hacer el check-in. Revisa que tengas señal e inténtalo otra vez.')
+      setAviso(porQueFallo(error, 'hacer el check-in'))
       return
     }
 
@@ -293,7 +294,7 @@ export function useJornada() {
     if (error) {
       setEstado('abierta')
       arrancarVigilante()
-      setAviso('No se pudo cerrar la jornada. Revisa que tengas señal e inténtalo otra vez.')
+      setAviso(porQueFallo(error, 'cerrar la jornada'))
       return
     }
 
@@ -330,7 +331,7 @@ export function useJornada() {
       setComidaTomada(yaFue || comidaTomada)
       setAviso(yaFue
         ? 'Ya tomaste tu comida hoy. Es una por día.'
-        : 'No se pudo registrar tu comida. Revisa que tengas señal.')
+        : porQueFallo(error, 'registrar tu comida'))
       return
     }
     setComida(data as Comida)
@@ -360,7 +361,7 @@ export function useJornada() {
       .update({ fin: new Date().toISOString() }).eq('id', cm.id)
 
     if (error) {
-      setAviso('No se pudo cerrar tu comida. Revisa que tengas señal e inténtalo otra vez.')
+      setAviso(porQueFallo(error, 'cerrar tu comida'))
       return
     }
     setComida(null)
