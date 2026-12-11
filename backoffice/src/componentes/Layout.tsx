@@ -1,10 +1,12 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useSesion } from '../lib/sesion'
+import { useSalidasPendientes } from '../lib/salidas'
 import { IcoPanel, IcoTienda, IcoCaja, IcoGente, IcoForm, IcoRuta, IcoVisitas, IcoMarca, IcoReloj } from './Iconos'
 
 export default function Layout() {
   const { perfil } = useSesion()
+  const salidas = useSalidasPendientes()
   const clase = ({ isActive }: { isActive: boolean }) => (isActive ? 'on' : '')
   const subclase = ({ isActive }: { isActive: boolean }) => 'sub' + (isActive ? ' on' : '')
 
@@ -24,7 +26,17 @@ export default function Layout() {
           <NavLink to="/catalogo" className={clase}><IcoCaja /> Catálogo</NavLink>
           <NavLink to="/formularios" className={clase}><IcoForm /> Formularios</NavLink>
           <NavLink to="/itinerarios" className={clase}><IcoRuta /> Itinerarios</NavLink>
-          <NavLink to="/jornadas" className={clase}><IcoReloj /> Jornadas</NavLink>
+          <NavLink to="/jornadas" className={clase}>
+            <IcoReloj /> Jornadas
+            {salidas > 0 && (
+              <span className="pendientes"
+                    aria-label={salidas === 1
+                      ? '1 salida esperando autorización'
+                      : `${salidas} salidas esperando autorización`}>
+                {salidas}
+              </span>
+            )}
+          </NavLink>
           <NavLink to="/usuarios" className={clase}><IcoGente /> Usuarios</NavLink>
         </nav>
         <div className="pie">

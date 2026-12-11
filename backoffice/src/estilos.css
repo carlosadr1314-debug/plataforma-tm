@@ -850,3 +850,27 @@ td i{color:var(--tinta-2); font-style:normal; font-size:12.5px}
    quien no distingue verde de rojo. */
 .pildora.ok { background: #E3F1E9; color: #145434; }
 .pildora.no { background: #F6E3E1; color: #8A2C21; }
+
+/* Contador de salidas esperando autorizacion. Va en el menu y en el
+   encabezado de su seccion: mismo numero, mismo aspecto, para que se
+   reconozca de una pagina a otra.
+
+   El naranja es el acento de señalizacion, no un color semantico: no
+   significa error, significa "esto te toca a ti". Y nunca va solo —
+   el enlace dice "Jornadas" al lado, y el numero lleva su etiqueta
+   para quien usa lector de pantalla. */
+.pendientes {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 20px; height: 20px; padding: 0 6px; margin-left: 8px;
+  flex: none;
+  border-radius: 999px;
+  /* No es var(--naranja): el acento de marca con texto blanco da
+     3.4:1, y un numero de 12px necesita 4.5:1. Este tono es el mismo
+     naranja bajado hasta que el contraste alcanza (4.8:1). */
+  background: #C44A1A; color: #FFFFFF;
+  font-size: 12px; font-weight: 700; line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+/* En el menu el enlace ya es flex con gap, asi que el contador se va
+   al canto derecho en vez de quedar pegado a la palabra. */
+.side a .pendientes { margin-left: auto; }

@@ -198,6 +198,20 @@ export default function Jornadas() {
 
   useEffect(() => { cargar() }, [cargar])
 
+  // La pagina se refresca sola. Del otro lado puede haber un promotor
+  // parado esperando respuesta, asi que dejarla envejecer con el
+  // supervisor mirandola seria justo el problema que vinimos a
+  // resolver. Al volver a la pestaña tambien se recarga.
+  useEffect(() => {
+    const t = setInterval(() => { cargar() }, 30_000)
+    const alVolver = () => { if (document.visibilityState === 'visible') cargar() }
+    document.addEventListener('visibilitychange', alVolver)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', alVolver)
+    }
+  }, [cargar])
+
   /**
    * Aprobar o rechazar. Mientras no se resuelva, el promotor sigue sin
    * poder cerrar su jornada: no es un tramite que se pueda dejar para
@@ -282,7 +296,7 @@ export default function Jornadas() {
         <>
           <h3 className="seccion">
             Salidas por autorizar
-            <span className="cuenta">{pendientes.length}</span>
+            <span className="pendientes">{pendientes.length}</span>
           </h3>
           <p className="sub">
             {autoriza
@@ -318,12 +332,12 @@ export default function Jornadas() {
                              onChange={e => setComentario(c =>
                                ({ ...c, [sol.id]: e.target.value }))} />
                       <div className="solicitud-botones">
-                        <button type="button" className="sec"
+                        <button type="button" className="btn sec"
                                 disabled={resolviendo === sol.id}
                                 onClick={() => resolver(sol.id, false)}>
                           No autorizar
                         </button>
-                        <button type="button"
+                        <button type="button" className="btn"
                                 disabled={resolviendo === sol.id}
                                 onClick={() => resolver(sol.id, true)}>
                           {resolviendo === sol.id ? 'Guardando…' : 'Autorizar salida'}
