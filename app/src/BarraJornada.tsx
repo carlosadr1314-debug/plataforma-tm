@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator, Alert, Modal, TextInput,
+  AppState,
 } from 'react-native'
 import { c, f, CIFRAS, TOCABLE } from './tema'
 import { type useJornada } from './jornada'
 import { tomarFoto } from './fotos'
 import { sincronizar } from './sinSenal'
 import {
-  horarioDeHoy, limiteCheckIn, efectivas, enHoras, hhmm, hoyALas,
+  horarioDeHoy, limiteCheckIn, efectivas, enHoras, hhmm, hoyALas, fechaLocal,
   ANTICIPACION_MIN, type Horario,
 } from './horario'
 import { programarAvisos, olvidarAvisos } from './avisos'
@@ -93,10 +94,35 @@ export default function BarraJornada({ primeraVisita, dia }: Props) {
     return () => clearInterval(t)
   }, [comida])
 
-  useEffect(() => {
-    const hoy = new Date().toISOString().slice(0, 10)
-    horarioDeHoy(hoy).then(setHorario).catch(() => setHorario(undefined))
+  /**
+   * El horario se vuelve a pedir, no se pide una sola vez al abrir.
+   *
+   * Antes se pedia en el montaje y ya. Si al promotor le asignaban su
+   * horario DESPUES de que abrio la aplicacion, seguia viendo "hoy no
+   * tienes horario asignado" hasta que la mataba y la volvia a abrir
+   * —mandarla al fondo y regresar no bastaba—. Para el promotor eso no
+   * se ve como un dato viejo: se ve como que la oficina no se lo puso.
+   */
+  const traerHorario = useCallback(() => {
+    horarioDeHoy(fechaLocal()).then(setHorario).catch(() => setHorario(undefined))
   }, [])
+
+  useEffect(() => {
+    traerHorario()
+    // Volver a la aplicacion es cuando mas probable es que algo haya
+    // cambiado del otro lado, y ademas atrapa el cambio de dia si el
+    // telefono se quedo abierto toda la noche.
+    const sub = AppState.addEventListener('change', e => {
+      if (e === 'active') traerHorario()
+    })
+    return () => sub.remove()
+  }, [traerHorario])
+
+  // Al abrir el dia tambien: es el momento en que el horario importa,
+  // porque de el depende a que hora va a poder cerrar.
+  useEffect(() => {
+    if (estado === 'abierta') traerHorario()
+  }, [estado, traerHorario])
 
   // Los avisos se reponen cuando cambia algo de lo que dependen. Como
   // programarAvisos() cancela los suyos antes de poner los nuevos,

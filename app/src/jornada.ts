@@ -7,6 +7,7 @@ import { avisarSalidaDeRadio, avisarFinDeComida, olvidarAvisoDeComida,
          AVISO_COMIDA_MIN } from './avisos'
 import { encolar, vaciar, cuantosPendientes, type Punto } from './cola'
 import { revisar, sincronizarAlertas, alSalirse } from './vigilanciaRadio'
+import { fechaLocal } from './horario'
 
 // =====================================================================
 // Jornada y rastreo
@@ -188,12 +189,9 @@ export function useJornada() {
     ;(async () => {
       // La del dia, abierta o cerrada: hace falta distinguir "todavia
       // no empieza" de "ya termino".
-      const hoy = new Date()
-      const fechaHoy = new Date(hoy.getTime() - hoy.getTimezoneOffset() * 60000)
-        .toISOString().slice(0, 10)
       const { data } = await supabase.from('jornada')
         .select('id,organizacion_id,usuario_id,inicio,fin')
-        .eq('fecha', fechaHoy).maybeSingle()
+        .eq('fecha', fechaLocal()).maybeSingle()
 
       if (!vivo) return
       if (data && (data as Jornada).fin) {

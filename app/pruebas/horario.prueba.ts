@@ -2,7 +2,7 @@
 // Corre con: npm run prueba
 
 import { avisosAProgramar, limiteCheckIn, efectivas, enHoras,
-         minutosEntre, hoyALas, type Horario } from '../src/horario.ts'
+         minutosEntre, hoyALas, fechaLocal, type Horario } from '../src/horario.ts'
 
 let ok = 0, mal = 0
 function afirmar(que: string, cierto: boolean) {
@@ -23,6 +23,36 @@ afirmar('con minutos tambien', enHoras(450) === '7 h 30 min')
 afirmar('menos de una hora, solo minutos', enHoras(45) === '45 min')
 afirmar('sin comida configurada no se descuenta nada',
         efectivas({ ...H, minutos_comida: 0 }) === 540)
+
+console.log('--- la fecha de hoy es la del telefono, no la de Greenwich ---')
+// Se compara contra el calendario LOCAL del propio Date, no contra una
+// cadena escrita a mano: asi la prueba dice lo mismo corra donde corra.
+// Con el toISOString() de antes, estas fallan en cualquier huso al
+// oeste de Greenwich en cuanto cae la tarde.
+const comoElCalendario = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` +
+  `-${String(d.getDate()).padStart(2, '0')}`
+
+for (const [rotulo, d] of [
+  ['medianoche',            new Date(2026, 11, 11, 0, 0)],
+  ['media mañana',          new Date(2026, 11, 11, 10, 15)],
+  ['las 7:30 de la noche',  new Date(2026, 11, 11, 19, 30)],
+  ['un minuto antes de las 12', new Date(2026, 11, 11, 23, 59)],
+  ['fin de año',            new Date(2026, 11, 31, 20, 0)],
+] as [string, Date][]) {
+  afirmar(`${rotulo} cae en el dia que marca el telefono`,
+          fechaLocal(d) === comoElCalendario(d))
+}
+
+// Y la regresion concreta, solo donde hay desfase contra Greenwich.
+const desfase = new Date(2026, 11, 11, 19, 30).getTimezoneOffset()
+if (desfase > 0) {
+  const noche = new Date(2026, 11, 11, 19, 30)
+  afirmar('a esa hora UTC ya iba un dia adelante, y eso era el error',
+          noche.toISOString().slice(0, 10) !== fechaLocal(noche))
+} else {
+  console.log('  (la regresion de huso solo se ve corriendo en America/Mexico_City)')
+}
 
 console.log('--- la hora limite del check-in ---')
 const lim = limiteCheckIn('08:30', H)

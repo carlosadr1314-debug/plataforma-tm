@@ -2,7 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useSesion } from '../lib/sesion'
 import { useSalidasPendientes } from '../lib/salidas'
-import { IcoPanel, IcoTienda, IcoCaja, IcoGente, IcoForm, IcoRuta, IcoVisitas, IcoMarca, IcoReloj } from './Iconos'
+import { IcoPanel, IcoTienda, IcoCaja, IcoGente, IcoForm, IcoRuta, IcoVisitas, IcoMarca, IcoReloj, IcoCalendario } from './Iconos'
 
 export default function Layout() {
   const { perfil } = useSesion()
@@ -37,6 +37,7 @@ export default function Layout() {
               </span>
             )}
           </NavLink>
+          <NavLink to="/horarios" className={clase}><IcoCalendario /> Horarios</NavLink>
           <NavLink to="/usuarios" className={clase}><IcoGente /> Usuarios</NavLink>
         </nav>
         <div className="pie">

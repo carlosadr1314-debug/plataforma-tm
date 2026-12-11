@@ -70,6 +70,19 @@ export async function horarioDeHoy(fecha: string): Promise<Horario | null | unde
 // Cuentas de reloj
 // ---------------------------------------------------------------------
 
+/**
+ * La fecha de HOY como la ve el telefono, "YYYY-MM-DD".
+ *
+ * No sirve toISOString() a secas: eso da la fecha en Greenwich, y en
+ * Mexico a partir de las 6 de la tarde ya es el dia siguiente alla.
+ * Un promotor que abria la aplicacion a las 7 de la noche guardaba su
+ * horario bajo la fecha de mañana.
+ */
+export function fechaLocal(base = new Date()): string {
+  return new Date(base.getTime() - base.getTimezoneOffset() * 60000)
+    .toISOString().slice(0, 10)
+}
+
 /** "HH:MM" de hoy, como fecha del telefono. */
 export function hoyALas(hhmm: string, base = new Date()): Date {
   const [h, m] = hhmm.split(':').map(Number)
