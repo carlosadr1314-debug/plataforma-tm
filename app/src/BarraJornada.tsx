@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { View, Text, Pressable, StyleSheet, ActivityIndicator, Alert } from 'react-native'
+import {
+  View, Text, Pressable, StyleSheet, ActivityIndicator, Alert, Modal, TextInput,
+} from 'react-native'
 import { c, f, CIFRAS, TOCABLE } from './tema'
 import { type useJornada } from './jornada'
 import { tomarFoto } from './fotos'
@@ -67,11 +69,19 @@ type Props = {
 export default function BarraJornada({ primeraVisita, dia }: Props) {
   const {
     estado, jornada, pendientes, ultimo, aviso, listo, comida, comidaTomada,
-    checkInSeguridad, cerrar, empezarComida, terminarComida,
+    solicitud,
+    checkInSeguridad, cerrar, empezarComida, terminarComida, pedirSalida,
   } = dia
 
   const [horario, setHorario] = useState<Horario | null | undefined>(undefined)
   const [volviendo, setVolviendo] = useState(false)
+
+  // El dialogo de salida anticipada.
+  const [pidiendo, setPidiendo] = useState(false)
+  const [motivo, setMotivo] = useState('')
+  const [fotoLista, setFotoLista] = useState(false)
+  const [enviando, setEnviando] = useState(false)
+  const [errorSol, setErrorSol] = useState('')
 
   // Los textos son relativos al reloj, asi que la tarjeta se repinta
   // sola aunque no llegue nada nuevo. En comida mas seguido: ahi el
@@ -136,20 +146,68 @@ export default function BarraJornada({ primeraVisita, dia }: Props) {
    * La jornada no se cierra antes de la hora de salida. El horario es
    * lo que vino a cumplir: dejarlo cerrar a media tarde convertiria el
    * registro en una formalidad.
+   *
+   * Pero una regla sin excepcion no se cumple, se rodea: el promotor
+   * que de verdad tiene que irse apaga el telefono, y entonces no
+   * queda registro de nada. Por eso puede pedirselo a su supervisor,
+   * que lo autoriza desde el portal. Sin esa autorizacion la base
+   * tampoco deja cerrar, asi que esto no es solo la pantalla siendo
+   * amable: es la unica puerta.
    */
   function intentarCerrar() {
     const salida = horario ? hoyALas(horario.salida) : null
-    if (salida && Date.now() < salida.getTime()) {
-      const faltan = Math.ceil((salida.getTime() - Date.now()) / 60_000)
+    const antes = !!salida && Date.now() < salida.getTime()
+
+    if (!antes || solicitud?.estado === 'aprobada') { cerrar(); return }
+
+    if (solicitud?.estado === 'pendiente') {
       Alert.alert(
-        'Todavía no acaba tu horario',
-        `Tu salida es a las ${hhmm(horario!.salida)} y faltan ${enHoras(faltan)}. ` +
-        'Si tienes que irte antes, háblalo con tu supervisor.',
+        'Tu solicitud está esperando',
+        'Ya la mandaste y tu supervisor todavía no contesta. En cuanto la '
+        + 'autorice vas a poder cerrar tu jornada desde aquí.',
         [{ text: 'Entendido' }])
       return
     }
-    cerrar()
+
+    const faltan = Math.ceil((salida!.getTime() - Date.now()) / 60_000)
+    Alert.alert(
+      'Todavía no acaba tu horario',
+      `Tu salida es a las ${hhmm(horario!.salida)} y faltan ${enHoras(faltan)}. `
+      + (solicitud?.estado === 'rechazada'
+          ? 'Tu solicitud anterior no fue autorizada. Puedes volver a pedirlo.'
+          : 'Si tienes que irte antes, pídele autorización a tu supervisor.'),
+      [
+        { text: 'Me quedo', style: 'cancel' },
+        { text: 'Pedir salida', onPress: () => {
+            setMotivo(''); setFotoLista(false); setErrorSol(''); setPidiendo(true)
+          } },
+      ])
   }
+
+  /** La foto es opcional: no siempre hay algo que fotografiar. */
+  const fotoDeSalida = useCallback(async () => {
+    if (!jornada) return
+    const r = await tomarFoto({ tipo: 'salida_anticipada', jornadaId: jornada.id })
+    if (r.ok) { setFotoLista(true); return }
+    if (!r.cancelada) setErrorSol(r.error)
+  }, [jornada])
+
+  const enviarSolicitud = useCallback(async () => {
+    if (enviando) return
+    const limpio = motivo.trim()
+    // La base pide diez caracteres. Se revisa aqui tambien para que el
+    // promotor no pierda el viaje al servidor por un motivo de dos
+    // letras.
+    if (limpio.length < 10) {
+      setErrorSol('Escribe el motivo con un poco más de detalle. Es lo que va a leer tu supervisor.')
+      return
+    }
+    setEnviando(true)
+    const ok = await pedirSalida(limpio)
+    setEnviando(false)
+    if (ok) { setPidiendo(false); sincronizar().catch(() => {}) }
+    else setErrorSol('No se pudo enviar. Revisa que tengas señal e inténtalo otra vez.')
+  }, [motivo, enviando, pedirSalida])
 
   function preguntarComida() {
     const min = horario?.minutos_comida ?? 60
@@ -247,6 +305,27 @@ export default function BarraJornada({ primeraVisita, dia }: Props) {
         </View>
       )}
 
+      {abierta && solicitud && solicitud.estado !== 'rechazada' && (
+        <View style={solicitud.estado === 'aprobada' ? s.alerta : s.aviso}
+              accessibilityLiveRegion="polite">
+          <Text style={solicitud.estado === 'aprobada' ? s.alertaTexto : s.avisoTexto}>
+            {solicitud.estado === 'aprobada'
+              ? 'Tu supervisor autorizó tu salida. Ya puedes terminar tu jornada.'
+              : 'Mandaste una solicitud de salida. Esperando que tu supervisor conteste.'}
+            {solicitud.comentario ? `\n“${solicitud.comentario}”` : ''}
+          </Text>
+        </View>
+      )}
+
+      {abierta && solicitud?.estado === 'rechazada' && (
+        <View style={s.aviso} accessibilityLiveRegion="polite">
+          <Text style={s.avisoTexto}>
+            Tu solicitud de salida no fue autorizada.
+            {solicitud.comentario ? ` “${solicitud.comentario}”` : ''}
+          </Text>
+        </View>
+      )}
+
       {aviso !== '' && (
         <View style={s.aviso} accessibilityLiveRegion="polite">
           <Text style={s.avisoTexto}>{aviso}</Text>
@@ -270,6 +349,49 @@ export default function BarraJornada({ primeraVisita, dia }: Props) {
                  onPress={intentarCerrar} etiqueta="Terminar la jornada" />
         </>
       )}
+
+      <Modal visible={pidiendo} transparent animationType="fade"
+             onRequestClose={() => setPidiendo(false)}>
+        <View style={s.velo}>
+          <View style={s.dialogo}>
+            <Text style={s.dialogoTitulo}>Pedir salida anticipada</Text>
+            <Text style={s.dialogoTexto}>
+              Tu supervisor lo lee y decide. Entre más claro, más rápido te contesta.
+            </Text>
+            <TextInput
+              style={s.campo}
+              value={motivo}
+              onChangeText={t => { setMotivo(t); setErrorSol('') }}
+              multiline
+              placeholder="Se enfermó mi hija y tengo que ir por ella"
+              placeholderTextColor={c.tinta2}
+              accessibilityLabel="Motivo de la salida"
+            />
+            <Pressable onPress={fotoDeSalida} accessibilityRole="button"
+                       accessibilityLabel="Agregar una foto, opcional"
+                       style={({ pressed }) => [s.foto, pressed && s.presionado]}>
+              <Text style={s.fotoTexto}>
+                {fotoLista ? '✓  Foto agregada' : 'Agregar foto (opcional)'}
+              </Text>
+            </Pressable>
+            {errorSol !== '' && <Text style={s.avisoTexto}>{errorSol}</Text>}
+            <View style={s.dialogoBotones}>
+              <Pressable style={[s.boton, s.botonSec, s.botonCorto]}
+                         onPress={() => setPidiendo(false)}
+                         accessibilityRole="button" accessibilityLabel="Cancelar">
+                <Text style={[s.botonTexto, s.botonTextoSec]}>CANCELAR</Text>
+              </Pressable>
+              <Pressable style={[s.boton, s.botonCorto]} onPress={enviarSolicitud}
+                         disabled={enviando} accessibilityRole="button"
+                         accessibilityLabel="Enviar la solicitud a tu supervisor">
+                {enviando
+                  ? <ActivityIndicator color={c.blanco} />
+                  : <Text style={s.botonTexto}>ENVIAR</Text>}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   )
 }
@@ -331,4 +453,19 @@ const s = StyleSheet.create({
   aviso: { backgroundColor: c.errorSuave, borderWidth: 1, borderColor: c.errorBorde,
     borderRadius: 8, padding: 10 },
   avisoTexto: { fontFamily: f.texto, color: c.errorTexto, fontSize: 13, lineHeight: 18 },
+  // --- el dialogo de salida anticipada ---
+  velo: { flex: 1, backgroundColor: 'rgba(28,26,23,.5)', justifyContent: 'center',
+    padding: 24 },
+  dialogo: { backgroundColor: c.blanco, borderRadius: 14, padding: 20, gap: 10 },
+  dialogoTitulo: { fontFamily: f.display, fontSize: 20, color: c.tinta },
+  dialogoTexto: { fontFamily: f.texto, fontSize: 14, color: c.tinta2, lineHeight: 20 },
+  dialogoBotones: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  campo: { fontFamily: f.texto, borderWidth: 1, borderColor: c.borde, borderRadius: 9,
+    padding: 12, minHeight: 90, fontSize: 15.5, color: c.tinta,
+    backgroundColor: c.arena, textAlignVertical: 'top' },
+  foto: { borderWidth: 1, borderColor: c.borde, borderRadius: 9,
+    minHeight: TOCABLE, alignItems: 'center', justifyContent: 'center' },
+  fotoTexto: { fontFamily: f.textoMedio, fontSize: 14.5, color: c.azul },
+  // En el dialogo van dos botones a lo ancho, no uno solo.
+  botonCorto: { flex: 1, marginTop: 0 },
 })

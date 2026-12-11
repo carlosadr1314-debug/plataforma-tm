@@ -43,7 +43,8 @@ const TOPE_BYTES = 5 * 1024 * 1024
  * la de llegada al punto de venta y la de regreso de comer no tienen
  * pregunta, y la de comida ni siquiera tiene visita.
  */
-export type TipoFoto = 'pregunta' | 'inicio_visita' | 'regreso_comida'
+export type TipoFoto =
+  | 'pregunta' | 'inicio_visita' | 'regreso_comida' | 'salida_anticipada'
 
 export type FotoPendiente = {
   /** Lo genera el telefono: es el nombre del archivo y la llave de la lista. */
@@ -124,6 +125,10 @@ export type Donde =
   | { tipo: 'pregunta'; itinerarioId: string; clienteId: string; preguntaId: string }
   | { tipo: 'inicio_visita'; itinerarioId: string; clienteId: string }
   | { tipo: 'regreso_comida'; jornadaId: string }
+  // La que acompaña al motivo de una salida anticipada. Es opcional:
+  // no siempre hay algo que fotografiar, y exigirla volveria el
+  // tramite mas pesado que el problema que viene a resolver.
+  | { tipo: 'salida_anticipada'; jornadaId: string }
 
 export async function tomarFoto(datos: Donde & {
   lat?: number | null
@@ -169,14 +174,18 @@ export async function tomarFoto(datos: Donde & {
         error: 'La foto quedó demasiado pesada. Inténtalo otra vez.' }
     }
 
-    const deVisita = datos.tipo !== 'regreso_comida'
+    // Se nombran las que cuelgan de la jornada, no las que no cuelgan
+    // de una visita: dicho al reves, cada tipo nuevo que no fuera de
+    // visita se colaba por el lado equivocado sin que nadie lo notara.
+    const deJornada =
+      datos.tipo === 'regreso_comida' || datos.tipo === 'salida_anticipada'
     const foto: FotoPendiente = {
       id,
       tipo: datos.tipo,
-      itinerario_id: deVisita ? datos.itinerarioId : null,
+      itinerario_id: deJornada ? null : datos.itinerarioId,
       pregunta_id: datos.tipo === 'pregunta' ? datos.preguntaId : null,
-      cliente_id: deVisita ? datos.clienteId : null,
-      jornada_id: datos.tipo === 'regreso_comida' ? datos.jornadaId : null,
+      cliente_id: deJornada ? null : datos.clienteId,
+      jornada_id: deJornada ? datos.jornadaId : null,
       archivo: destino.uri,
       bytes,
       lat: datos.lat ?? null,

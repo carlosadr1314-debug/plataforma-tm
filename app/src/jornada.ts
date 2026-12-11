@@ -51,6 +51,12 @@ const COMIDA_M = 300
 // Cada cuanto se intenta entregar lo que quedo en la cola.
 const REINTENTO_MS = 30_000
 
+// Cada cuanto se pregunta si el supervisor ya contesto la solicitud de
+// salida. El promotor esta esperando con el telefono en la mano, asi
+// que un minuto se siente largo; menos seria gastar bateria y datos
+// para preguntar algo que casi siempre no ha cambiado.
+const ESPERA_SALIDA_MS = 45_000
+
 export type Jornada = {
   id: string
   organizacion_id: string
@@ -65,6 +71,21 @@ export type Jornada = {
  * 'terminada' = ya cerro su dia; no hay segundo check-in
  */
 export type EstadoJornada = 'cerrada' | 'ocupado' | 'abierta' | 'terminada'
+
+/**
+ * La peticion del promotor para irse antes de su hora. Sin una
+ * 'aprobada' la base se niega a cerrar la jornada, asi que esto no es
+ * un tramite decorativo: es la llave.
+ */
+export type SolicitudSalida = {
+  id: string
+  jornada_id: string
+  motivo: string
+  estado: 'pendiente' | 'aprobada' | 'rechazada'
+  solicitada_en: string
+  resuelta_en: string | null
+  comentario: string | null
+}
 
 export type Comida = {
   id: string
@@ -81,6 +102,9 @@ export function useJornada() {
   const [ultimo, setUltimo] = useState<Date | null>(null)
   const [aviso, setAviso] = useState('')
   const [listo, setListo] = useState(false)
+
+  // La ultima solicitud de salida anticipada de esta jornada, si hay.
+  const [solicitud, setSolicitud] = useState<SolicitudSalida | null>(null)
 
   const [comida, setComida] = useState<Comida | null>(null)
   // Si ya la tomo hoy. Es una al dia, asi que una vez cerrada el boton
@@ -192,6 +216,8 @@ export function useJornada() {
         if (cm) setComida(cm)
         setComidaTomada(lista.length > 0)
 
+        setSolicitud(await ultimaSolicitud((data as Jornada).id))
+
         const permiso = await Location.getForegroundPermissionsAsync()
         if (permiso.granted) arrancarVigilante(cm ? 'comida' : 'normal')
         else setAviso('La jornada sigue abierta pero el permiso de ubicación está apagado.')
@@ -213,10 +239,31 @@ export function useJornada() {
   // Volver a la aplicacion es la mejor senal de que puede haber red.
   useEffect(() => {
     const sub = AppState.addEventListener('change', async e => {
-      if (e === 'active' && actual.current) setPendientes(await vaciar())
+      if (e !== 'active') return
+      if (actual.current) setPendientes(await vaciar())
+      // Puede que el supervisor haya contestado mientras no miraba.
+      const j = actual.current
+      if (j && solicitud?.estado === 'pendiente') {
+        setSolicitud(await ultimaSolicitud(j.id))
+      }
     })
     return () => sub.remove()
-  }, [])
+  }, [solicitud])
+
+  // Mientras espera respuesta se pregunta cada tanto. Es sondeo y no
+  // tiempo real a proposito: el promotor puede estar sin señal, y una
+  // suscripcion abierta que se cae sin avisar seria peor que
+  // preguntar de nuevo en un minuto.
+  useEffect(() => {
+    if (solicitud?.estado !== 'pendiente') return
+    const t = setInterval(async () => {
+      const j = actual.current
+      if (!j) return
+      const s = await ultimaSolicitud(j.id)
+      if (s) setSolicitud(s)
+    }, ESPERA_SALIDA_MS)
+    return () => clearInterval(t)
+  }, [solicitud?.estado])
 
   /**
    * El check-in de seguridad: abre el dia dejando constancia de donde
@@ -294,7 +341,15 @@ export function useJornada() {
     if (error) {
       setEstado('abierta')
       arrancarVigilante()
-      setAviso(porQueFallo(error, 'cerrar la jornada'))
+      // La base tambien vigila la hora de salida, no solo la pantalla.
+      // Si rebota por eso no es una falla: es la regla haciendo su
+      // trabajo, y merece un texto que el promotor entienda.
+      setAviso((error as { code?: string }).code === 'TM409'
+        ? 'Todavía no es tu hora de salida. Para irte antes, tu supervisor '
+          + 'tiene que autorizarlo.'
+        : porQueFallo(error, 'cerrar la jornada'))
+      const j = actual.current
+      if (j) setSolicitud(await ultimaSolicitud(j.id))
       return
     }
 
@@ -302,6 +357,7 @@ export function useJornada() {
     setJornada(null)
     setUltimo(null)
     setComida(null)
+    setSolicitud(null)
     cadencia.current = 'normal'
     setEstado('cerrada')
   }
@@ -369,8 +425,43 @@ export function useJornada() {
     arrancarVigilante('normal')
   }
 
+  /**
+   * Pide permiso para irse antes. El motivo lo lee el supervisor, asi
+   * que la base exige que diga algo: diez caracteres no es mucho, pero
+   * descarta el "ya" que no le sirve a nadie.
+   *
+   * Devuelve false y deja el aviso puesto si no se pudo.
+   */
+  async function pedirSalida(motivo: string): Promise<boolean> {
+    setAviso('')
+    const { data, error } = await supabase
+      .rpc('pedir_salida_anticipada', { p_motivo: motivo })
+    if (error || !data) {
+      setAviso(porQueFallo(error, 'enviar tu solicitud'))
+      return false
+    }
+    const s = (Array.isArray(data) ? data[0] : data) as SolicitudSalida
+    setSolicitud(s)
+    return true
+  }
+
   return {
     estado, jornada, pendientes, ultimo, aviso, listo, comida, comidaTomada,
-    checkInSeguridad, cerrar, empezarComida, terminarComida,
+    solicitud,
+    checkInSeguridad, cerrar, empezarComida, terminarComida, pedirSalida,
   }
+}
+
+/**
+ * La ultima solicitud de esa jornada. Puede haber varias —si le
+ * rechazaron una, puede volver a pedir— y la que manda es la mas
+ * reciente.
+ */
+async function ultimaSolicitud(jornadaId: string): Promise<SolicitudSalida | null> {
+  const { data } = await supabase.from('solicitud_salida')
+    .select('id,jornada_id,motivo,estado,solicitada_en,resuelta_en,comentario')
+    .eq('jornada_id', jornadaId)
+    .order('solicitada_en', { ascending: false })
+    .limit(1).maybeSingle()
+  return (data as SolicitudSalida | null) ?? null
 }

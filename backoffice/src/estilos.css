@@ -791,3 +791,62 @@ td i{color:var(--tinta-2); font-style:normal; font-size:12.5px}
   background:var(--arena); border:1px solid var(--borde); border-radius:8px;
 }
 .resp .r.codigo{font-variant-numeric:tabular-nums; letter-spacing:.02em}
+
+/* =====================================================================
+   Salidas anticipadas
+
+   Van en tarjetas y no en tabla: cada una trae un motivo escrito a
+   mano que hay que leer completo antes de decidir, y una tabla lo
+   aplastaria en una celda angosta. Ademas hay alguien esperando del
+   otro lado, asi que la seccion tiene que pesar en la pagina.
+   ===================================================================== */
+
+.solicitudes { display: grid; gap: 12px; margin-bottom: 26px; }
+
+.solicitud {
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  /* El canto naranja es el mismo lenguaje que usa la app para "esto
+     te toca a ti". */
+  border-left: 5px solid var(--naranja);
+  border-radius: var(--r);
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.solicitud-quien { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.solicitud-quien small { color: var(--tinta-2); }
+
+.solicitud-motivo {
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--arena);
+  border-left: 3px solid var(--borde);
+  border-radius: 0 6px 6px 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--tinta);
+}
+
+.solicitud input[type="text"] { width: 100%; }
+
+.solicitud-botones { display: flex; gap: 10px; flex-wrap: wrap; }
+.solicitud-botones button { min-height: 44px; }
+
+/* Etiqueta que solo leen los lectores de pantalla. El campo ya trae
+   su texto de ejemplo, pero un placeholder no es una etiqueta. */
+.oculto {
+  position: absolute; width: 1px; height: 1px;
+  padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+.pildora {
+  display: inline-block; padding: 3px 10px; border-radius: 999px;
+  font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+/* El color no va solo: la palabra dice lo mismo que el color, para
+   quien no distingue verde de rojo. */
+.pildora.ok { background: #E3F1E9; color: #145434; }
+.pildora.no { background: #F6E3E1; color: #8A2C21; }

@@ -73,4 +73,5 @@ export const TITULO_EVIDENCIA: Record<string, string> = {
   inicio_visita: 'Llegada al punto de venta',
   regreso_comida: 'Regreso de la comida',
   check_in_seguridad: 'Check-in de seguridad',
+  salida_anticipada: 'Solicitud de salida anticipada',
 }
