@@ -4,7 +4,7 @@ import {
   apuntar, sincronizar, formularioGuardado, respuestasGuardadas,
 } from './compartido/sinSenal'
 import { pendientes as faltantes, type Valor } from './compartido/reglasFormulario'
-import { fotosDe, olvidarFotosDe, tomarFoto, hayFotoDeLlegada } from './compartido/fotos'
+import { fotosDe, olvidarFotosDe, guardarFoto, hayFotoDeLlegada } from './compartido/fotos'
 import { zonaDeCheckin, TOLERANCIA_M, metrosEntre } from './compartido/radio'
 import Formulario from './Formulario'
 import Dialogo from './Dialogo'
@@ -95,6 +95,8 @@ export default function Visita({ parada, onCerrar, onCambio }: {
   const [midiendo, setMidiendo] = useState(false)
   const [confirmar, setConfirmar] = useState<null | { metros: number; pos: Posicion }>(null)
   const [noRealizada, setNoRealizada] = useState(false)
+  /** Ya se midio y toca la foto. Ver el comentario de PasoFoto. */
+  const [fotoPendiente, setFotoPendiente] = useState<null | { pos: Posicion; metros: number | null }>(null)
   const [enFormulario, setEnFormulario] = useState(false)
   const [faltan, setFaltan] = useState<number | null>(null)
   const [motivo, setMotivo] = useState('')
@@ -199,10 +201,10 @@ export default function Visita({ parada, onCerrar, onCambio }: {
         return                                      // la pantalla lo explica
       }
       if (zona === 'cerca') { setConfirmar({ metros: m, pos }); return }
-      return registrarLlegada(pos, m)
+      return pedirFoto(pos, m)
     }
     // Tienda sin coordenadas: no hay contra que medir.
-    return registrarLlegada(pos, null)
+    return pedirFoto(pos, null)
   }
 
   /**
@@ -210,36 +212,60 @@ export default function Visita({ parada, onCerrar, onCambio }: {
    * anaquel: las coordenadas dicen donde estaba el telefono, la foto
    * dice que estaba trabajando.
    *
-   * Se exige que la foto quede GUARDADA en el telefono, no que haya
-   * subido. Adentro de una tienda casi nunca hay señal, y condicionar
-   * el inicio de la visita a que suba dejaria al promotor parado en
-   * la puerta sin poder hacer nada. La foto sale sola despues.
+   * POR QUE ES UN PASO APARTE Y NO PASA SOLO
+   *
+   * Antes la camara se abria sola en cuanto el GPS contestaba. En
+   * iPhone eso NO FUNCIONA: abrir la camara desde codigo solo se
+   * permite en el mismo instante en que el dedo toco algo, y ahi ya
+   * se habia esperado al GPS. Safari ignoraba la orden en silencio
+   * —sin abrir nada y sin dar error— y la pantalla se quedaba girando
+   * para siempre. Se vio en campo, en video.
+   *
+   * Asi que se parte en dos: primero mide, y despues sale un boton
+   * que ES el campo de archivo. El dedo lo toca y la camara abre
+   * sola, sin nada que ignorar.
    */
-  async function registrarLlegada(pos: Posicion, metros: number | null) {
+  async function pedirFoto(pos: Posicion, metros: number | null) {
     setConfirmar(null)
     setError('')
 
     // Sin cliente no se puede armar la ruta dentro del bucket. No
     // deberia pasar —toda parada trae el suyo— pero si pasara, es
     // mejor dejarlo trabajar que trabarle la visita por una foto.
-    if (parada.cliente_id && !(await hayFotoDeLlegada(parada.id))) {
-      setTrabajando(true)
-      const r = await tomarFoto({
-        tipo: 'inicio_visita',
-        itinerarioId: parada.id,
-        clienteId: parada.cliente_id as string,
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude,
-      })
-      setTrabajando(false)
-      if (!r.ok) {
-        setError(r.cancelada
-          ? 'Para iniciar la visita hay que tomar la foto de llegada.'
-          : r.error)
-        return
-      }
+    if (!parada.cliente_id || await hayFotoDeLlegada(parada.id)) {
+      return completarLlegada(pos, metros)
     }
+    setFotoPendiente({ pos, metros })
+  }
 
+  /** Lo que corre cuando el promotor ya eligio la foto. */
+  async function conLaFoto(archivo: File) {
+    const pendiente = fotoPendiente
+    if (!pendiente) return
+    setTrabajando(true)
+    const r = await guardarFoto(archivo, {
+      tipo: 'inicio_visita',
+      itinerarioId: parada.id,
+      clienteId: parada.cliente_id as string,
+      lat: pendiente.pos.coords.latitude,
+      lng: pendiente.pos.coords.longitude,
+    })
+    if (!r.ok) {
+      setTrabajando(false)
+      setError(r.error || 'No se pudo guardar la foto. Inténtalo otra vez.')
+      return
+    }
+    setFotoPendiente(null)
+    await completarLlegada(pendiente.pos, pendiente.metros)
+  }
+
+  /**
+   * Se exige que la foto quede GUARDADA en el telefono, no que haya
+   * subido. Adentro de una tienda casi nunca hay señal, y condicionar
+   * el inicio de la visita a que suba dejaria al promotor parado en
+   * la puerta sin poder hacer nada. La foto sale sola despues.
+   */
+  async function completarLlegada(pos: Posicion, metros: number | null) {
     const ahora = new Date()
     await guardar({
       estado: 'en_curso',
@@ -329,7 +355,13 @@ export default function Visita({ parada, onCerrar, onCambio }: {
 
         {error !== '' && <div className="aviso" role="status">{error}</div>}
 
-        {estado === 'programada' && (
+        {estado === 'programada' && fotoPendiente && (
+          <PasoFoto metros={fotoPendiente.metros} trabajando={trabajando}
+                    onArchivo={a => { void conLaFoto(a) }}
+                    onCancelar={() => { setFotoPendiente(null); setError('') }} />
+        )}
+
+        {estado === 'programada' && !fotoPendiente && (
           <>
             <div className={claseMedida}>
               {midiendo ? (
@@ -459,7 +491,7 @@ export default function Visita({ parada, onCerrar, onCambio }: {
                  acciones={[
                    { texto: 'ESPERAR', onPress: () => setConfirmar(null) },
                    { texto: 'REGISTRAR', principal: true,
-                     onPress: () => { void registrarLlegada(confirmar.pos, confirmar.metros) } },
+                     onPress: () => { void pedirFoto(confirmar.pos, confirmar.metros) } },
                  ]}>
           <p className="ayuda">
             El GPS te pone a <strong>{confirmar.metros} m</strong> de {pdv?.nombre},
@@ -492,6 +524,71 @@ export default function Visita({ parada, onCerrar, onCambio }: {
         </Dialogo>
       )}
     </div>
+  )
+}
+
+/**
+ * El paso de la foto de llegada.
+ *
+ * El boton ES el campo de archivo, envuelto en una etiqueta. No hay
+ * ningun click programado: el dedo toca la etiqueta, el navegador
+ * abre la camara. Esa es toda la gracia, y es la diferencia entre que
+ * funcione en iPhone y que se quede girando.
+ *
+ * capture="environment" pide la camara de atras, que es con la que se
+ * fotografia un anaquel. accept de imagen deja ademas elegir una de
+ * la galeria: no se quita a proposito, porque un telefono con la
+ * camara ocupada o con un permiso raro dejaria al promotor sin
+ * ninguna forma de empezar su visita.
+ */
+function PasoFoto({ metros, trabajando, onArchivo, onCancelar }: {
+  metros: number | null
+  trabajando: boolean
+  onArchivo: (a: File) => void
+  onCancelar: () => void
+}) {
+  return (
+    <>
+      <div className="medida ok">
+        <p className="metros cifras">LISTO</p>
+        <p className="medida-texto">
+          {metros != null
+            ? `Quedaste a ${metros} m de la tienda. `
+            : ''}
+          Falta la foto de llegada y la visita empieza.
+        </p>
+      </div>
+
+      <div className="pendiente">
+        <h2 className="pendiente-titulo">Toma la foto de llegada</h2>
+        <p className="pendiente-texto">
+          Una foto del anaquel o de la entrada. Es la constancia de que
+          estuviste aquí: las coordenadas dicen dónde estaba el teléfono,
+          la foto dice que estabas trabajando.
+        </p>
+        <p className="pendiente-texto">
+          Se guarda en el teléfono aunque no haya señal. Sale sola cuando
+          la haya.
+        </p>
+      </div>
+
+      <label className={'btn grande etiqueta-camara' + (trabajando ? ' ocupado' : '')}>
+        {trabajando ? <span className="cargando" aria-hidden="true" /> : 'TOMAR LA FOTO'}
+        <input type="file" accept="image/*" capture="environment"
+               className="oculto-visualmente" disabled={trabajando}
+               onChange={e => {
+                 const a = e.target.files?.[0]
+                 // Se limpia para que tomar otra con el mismo nombre
+                 // vuelva a disparar el cambio.
+                 e.target.value = ''
+                 if (a) onArchivo(a)
+               }} />
+      </label>
+
+      <button type="button" className="enlace" onClick={onCancelar} disabled={trabajando}>
+        Volver a medir
+      </button>
+    </>
   )
 }
 

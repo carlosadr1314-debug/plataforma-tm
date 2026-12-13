@@ -11,7 +11,7 @@ let guardadas: FotoPendiente[] = [{
   jornada_id: null, archivo: 'k1', bytes: 180_000, lat: null, lng: null,
   tomada_en: new Date().toISOString(), intentos: 0, subida: false,
 }]
-export async function tomarFoto() {
+export async function guardarFoto() {
   const f: FotoPendiente = { ...guardadas[0], id: 'f' + (guardadas.length + 1) }
   guardadas = [...guardadas, f]
   return { ok: true as const, foto: f }

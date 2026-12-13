@@ -8,7 +8,7 @@ import {
   type Pregunta, type Respuestas, type Valor,
 } from './compartido/reglasFormulario'
 import {
-  tomarFoto, fotosDe, descartarFoto, imagenDe, type FotoPendiente,
+  guardarFoto, fotosDe, descartarFoto, imagenDe, type FotoPendiente,
 } from './compartido/fotos'
 import Firma from './Firma'
 import LectorCodigo from './LectorCodigo'
@@ -114,10 +114,10 @@ export default function Formulario({ itinerarioId, formularioId, clienteId, onCe
   }, [fotos])
   const faltan = faltantes(preguntas, respuestas, idsSku, porPregunta)
 
-  async function capturar(p: Pregunta) {
+  async function capturar(p: Pregunta, archivo: File) {
     if (tomando) return
     setTomando(true)
-    const r = await tomarFoto({
+    const r = await guardarFoto(archivo, {
       tipo: 'pregunta', itinerarioId, preguntaId: p.id, clienteId,
     })
     setTomando(false)
@@ -221,7 +221,7 @@ export default function Formulario({ itinerarioId, formularioId, clienteId, onCe
                        falta={faltan.some(x => x.id === p.id)}
                        fotos={fotos.filter(x => x.pregunta_id === p.id)}
                        tomando={tomando}
-                       onFoto={() => { void capturar(p) }}
+                       onFoto={a => { void capturar(p, a) }}
                        onQuitarFoto={setPorQuitar}
                        onCambio={v => responder(p, v)} />
               ))}
@@ -289,11 +289,17 @@ function Miniatura({ foto }: { foto: FotoPendiente }) {
  * la pulsacion larga es el menu de "guardar imagen" del propio
  * telefono, y pelearse con el solo logra que a veces no funcione
  * ninguno de los dos.
+ *
+ * Y el boton de tomar ES el campo de archivo, igual que en la foto de
+ * llegada. Aqui el toque y la camara estaban pegados, asi que
+ * funcionaba, pero bastaba con meter un await antes para romperlo en
+ * iPhone sin que nada avisara —fue exactamente lo que paso en la
+ * pantalla de llegada—. Asi ya no se puede romper.
  */
 function Fotos({ fotos, tomando, onFoto, onQuitar }: {
   fotos: FotoPendiente[]
   tomando: boolean
-  onFoto: () => void
+  onFoto: (archivo: File) => void
   onQuitar: (f: FotoPendiente) => void
 }) {
   return (
@@ -318,9 +324,16 @@ function Fotos({ fotos, tomando, onFoto, onQuitar }: {
         </ul>
       )}
 
-      <button type="button" className="btn camara" onClick={onFoto} disabled={tomando}>
-        {tomando ? 'Abriendo la cámara…' : fotos.length ? 'TOMAR OTRA' : 'TOMAR FOTO'}
-      </button>
+      <label className={'btn camara etiqueta-camara' + (tomando ? ' ocupado' : '')}>
+        {tomando ? 'Guardando la foto…' : fotos.length ? 'TOMAR OTRA' : 'TOMAR FOTO'}
+        <input type="file" accept="image/*" capture="environment"
+               className="oculto-visualmente" disabled={tomando}
+               onChange={e => {
+                 const a = e.target.files?.[0]
+                 e.target.value = ''
+                 if (a) onFoto(a)
+               }} />
+      </label>
     </div>
   )
 }
@@ -335,7 +348,7 @@ function Campo({ pregunta, valor, skus, falta, fotos, tomando,
   falta: boolean
   fotos: FotoPendiente[]
   tomando: boolean
-  onFoto: () => void
+  onFoto: (archivo: File) => void
   onQuitarFoto: (f: FotoPendiente) => void
   onCambio: (v: Valor) => void
 }) {

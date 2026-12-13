@@ -49,7 +49,10 @@ export async function bajarFormulario() {
 }
 export async function respuestasGuardadas() { return {} as Record<string, { valor: unknown }> }
 export async function apuntarRespuestas() { /* nada */ }
-export async function apuntar() { /* nada */ }
+export const apuntados: Record<string, unknown>[] = []
+export async function apuntar(_id: string, campos: Record<string, unknown>) {
+  apuntados.push(campos)
+}
 export async function sincronizar() { return { ok: true } }
 export async function guardarRuta() { /* nada */ }
 export async function rutaGuardada() { return null }

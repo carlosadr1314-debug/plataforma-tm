@@ -682,3 +682,26 @@ h1, h2, h3, p { margin: 0; }
   width: auto; flex: none; min-height: 44px;
   padding: 10px 14px; font-size: 13px;
 }
+
+/* ------------------------------------------- foto de llegada ------ */
+
+/* El botón de la foto es una etiqueta con el campo de archivo adentro,
+   no un botón que manda abrir la cámara: en iPhone lo segundo solo
+   funciona en el instante exacto del toque, y aquí antes se midió el
+   GPS. Ver el comentario de PasoFoto. */
+.etiqueta-camara {
+  display: grid; place-items: center;
+  cursor: pointer;
+}
+.etiqueta-camara.ocupado { opacity: .45; cursor: default; }
+/* El foco del teclado se ve en la etiqueta, porque el campo de adentro
+   está escondido. */
+.etiqueta-camara:focus-within { outline: 3px solid var(--naranja); outline-offset: 2px; }
+
+/* Escondido para la vista pero no para el teclado ni para un lector de
+   pantalla: display:none lo sacaría del orden de tabulación. */
+.oculto-visualmente {
+  position: absolute; width: 1px; height: 1px;
+  margin: -1px; padding: 0; border: 0;
+  clip-path: inset(50%); overflow: hidden; white-space: nowrap;
+}

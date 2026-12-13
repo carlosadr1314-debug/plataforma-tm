@@ -111,58 +111,26 @@ export type Donde =
   | { tipo: 'regreso_comida'; jornadaId: string }
   | { tipo: 'salida_anticipada'; jornadaId: string }
 
-/**
- * Abre la camara y devuelve el archivo, o null si lo cancelaron.
- *
- * COMO SE SABE QUE LO CANCELARON
- *
- * Un <input type="file"> dispara 'change' cuando hay archivo. Cuando
- * el promotor sale de la camara sin tomar nada, los navegadores nuevos
- * disparan 'cancel' —Safari desde 16.4, Chrome desde 113— pero los de
- * antes no disparan nada: la promesa se quedaria colgada para siempre
- * y la pantalla con la rueda girando.
- *
- * Por eso ademas se vigila el regreso del foco. Si la ventana vuelve a
- * tener el foco y pasado un segundo y medio no llego archivo, se toma
- * como cancelado. El margen es porque en iPhone el 'change' llega
- * DESPUES de que la pagina recupera el foco, no antes; sin esa espera
- * se cancelarian fotos buenas.
- */
-function abrirCamara(): Promise<File | null> {
-  return new Promise(resolve => {
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.accept = 'image/*'
-    // La de atras, que es con la que se fotografia un anaquel.
-    input.setAttribute('capture', 'environment')
-    input.style.position = 'fixed'
-    input.style.left = '-9999px'
-    document.body.appendChild(input)
-
-    let resuelto = false
-    let reloj: ReturnType<typeof setTimeout> | null = null
-
-    const terminar = (r: File | null) => {
-      if (resuelto) return
-      resuelto = true
-      if (reloj) clearTimeout(reloj)
-      window.removeEventListener('focus', alVolverElFoco)
-      input.remove()
-      resolve(r)
-    }
-
-    const alVolverElFoco = () => {
-      if (reloj) clearTimeout(reloj)
-      reloj = setTimeout(() => terminar(null), 1500)
-    }
-
-    input.addEventListener('change', () => terminar(input.files?.[0] ?? null))
-    input.addEventListener('cancel', () => terminar(null))
-    window.addEventListener('focus', alVolverElFoco)
-
-    input.click()
-  })
-}
+// ---------------------------------------------------------------------
+// NO HAY UNA FUNCION QUE ABRA LA CAMARA, Y ES A PROPOSITO
+//
+// Habia una: creaba un <input type="file"> escondido y le daba click
+// desde codigo. Funciona... mientras el click salga en el mismo
+// instante en que el dedo toco algo. En cuanto se espera cualquier
+// cosa antes —leer el GPS, por ejemplo— iPhone ignora ese click en
+// silencio: no abre la camara, no da error, no avisa. Quien esperaba
+// la foto se cuelga y la pantalla gira para siempre. Paso en campo.
+//
+// La version buena no necesita codigo: un <label> con el campo de
+// archivo adentro. El dedo toca la etiqueta, el navegador abre la
+// camara, y no hay nada que se pueda perder entremedio. Eso vive en
+// las pantallas —PasoFoto en Visita.tsx y Fotos en Formulario.tsx— y
+// este archivo solo recibe el resultado, en guardarFoto.
+//
+// Por eso aqui no se deja una funcion que "abra la camara": tenerla
+// seria invitar a que alguien la use despues de un await y vuelva a
+// caer en lo mismo, sin que nada falle a la vista.
+// ---------------------------------------------------------------------
 
 /** La imagen, ya con su orientacion aplicada. */
 async function aLienzo(archivo: Blob): Promise<{ ancho: number; alto: number; dibujar: (ctx: CanvasRenderingContext2D, a: number, b: number) => void }> {
@@ -235,18 +203,27 @@ function nuevoId(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
 }
 
-export async function tomarFoto(datos: Donde & {
+/**
+ * Guarda una foto QUE YA SE TOMO. Esta separada de abrir la camara a
+ * proposito, y vale la pena explicar por que.
+ *
+ * EL GESTO DEL DEDO SE PIERDE
+ *
+ * En iPhone, abrir la camara desde codigo solo funciona si ocurre en
+ * el MISMO instante en que el dedo toco algo. Si entremedio se espera
+ * cualquier cosa —leer el GPS, por ejemplo— Safari ignora la orden en
+ * silencio: no abre la camara, no da error, no avisa. Quien esperaba
+ * la foto se queda esperando para siempre y la pantalla gira sin fin.
+ *
+ * Paso en campo con la foto de llegada, que va despues de medir la
+ * distancia. Por eso esa pantalla ya no manda abrir la camara: pone
+ * un boton que ES el campo de archivo, el dedo lo toca y la camara
+ * abre sola. Despues llama aqui con lo que haya tomado.
+ */
+export async function guardarFoto(archivo: Blob, datos: Donde & {
   lat?: number | null
   lng?: number | null
 }): Promise<ResultadoFoto> {
-  let archivo: File | null
-  try {
-    archivo = await abrirCamara()
-  } catch {
-    return { ok: false, cancelada: false, error: 'No se pudo abrir la cámara.' }
-  }
-  if (!archivo) return { ok: false, cancelada: true, error: '' }
-
   let dataUrl: string
   try {
     dataUrl = await reducir(archivo)
