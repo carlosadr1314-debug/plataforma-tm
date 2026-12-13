@@ -25,6 +25,9 @@ import { fileURLToPath } from 'node:url'
 const aqui = (p: string) => fileURLToPath(new URL(p, import.meta.url))
 
 export default defineConfig({
+  // Al publicarse cuelga de /plataforma-tm/promotor/, no de la raiz.
+  // En desarrollo queda en '/' y no estorba.
+  base: process.env.VITE_BASE ?? '/',
   plugins: [react()],
   resolve: {
     alias: {
