@@ -50,6 +50,7 @@ export default function Itinerario() {
   const [error, setError] = useState('')
   const [saliendo, setSaliendo] = useState(false)
   const [tocada, setTocada] = useState<Parada | null>(null)
+  const [refrescando, setRefrescando] = useState(false)
 
   const dia = useJornada()
 
@@ -106,6 +107,33 @@ export default function Itinerario() {
 
   useEffect(() => { cargar() }, [cargar])
 
+  // -------------------------------------------------------------------
+  // Actualizar a mano
+  //
+  // Agregada a la pantalla de inicio, la aplicacion corre sin barra de
+  // direcciones: no hay como recargar. Antes la unica salida era
+  // cerrarla de la lista de aplicaciones y volver a abrirla, y eso
+  // hacia falta de verdad, porque el promotor puede tener la misma
+  // sesion abierta en el navegador y aqui.
+  // -------------------------------------------------------------------
+  const actualizar = useCallback(async () => {
+    if (refrescando) return
+    setRefrescando(true)
+    try { await Promise.all([cargar(), dia.recargar()]) }
+    finally { setRefrescando(false) }
+  }, [cargar, dia, refrescando])
+
+  // Volver a la aplicacion vale como actualizar: la ruta tambien pudo
+  // cambiar mientras no la miraba. El estado de la jornada se relee
+  // solo, desde su propio modulo.
+  useEffect(() => {
+    const alVolver = () => {
+      if (document.visibilityState === 'visible') cargar()
+    }
+    document.addEventListener('visibilitychange', alVolver)
+    return () => document.removeEventListener('visibilitychange', alVolver)
+  }, [cargar])
+
   // La hora de la primera parada: contra ella se mide el limite del
   // check-in de seguridad.
   const primeraVisita = useMemo(() => {
@@ -128,10 +156,17 @@ export default function Itinerario() {
           <h1 className="saludo">{nombre ? `Hola, ${nombre.split(' ')[0]}` : 'Hola'}</h1>
           <p className="fecha">{fechaLarga()}</p>
         </div>
-        <button type="button" className="enlace salir"
-                onClick={() => setSaliendo(true)}>
-          Salir
-        </button>
+        <div className="acciones-cabecera">
+          <button type="button" className="icono-btn" onClick={actualizar}
+                  disabled={refrescando}
+                  aria-label={refrescando ? 'Actualizando' : 'Actualizar'}>
+            <IcoRecargar girando={refrescando} />
+          </button>
+          <button type="button" className="enlace salir"
+                  onClick={() => setSaliendo(true)}>
+            Salir
+          </button>
+        </div>
       </header>
 
       <BarraJornada dia={dia} primeraVisita={primeraVisita} />
@@ -211,5 +246,21 @@ export default function Itinerario() {
         </Dialogo>
       )}
     </div>
+  )
+}
+
+/** Flecha circular. Icono de verdad y no un emoji, que cada telefono
+ *  dibuja distinto y los lectores de pantalla leen en voz alta. */
+function IcoRecargar({ girando }: { girando: boolean }) {
+  return (
+    <svg className={'ico' + (girando ? ' girando' : '')} viewBox="0 0 24 24"
+         width="22" height="22" fill="none" stroke="currentColor"
+         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+         aria-hidden="true" focusable="false">
+      <path d="M20 11A8 8 0 0 0 6.3 6.3L3 9" />
+      <path d="M4 13a8 8 0 0 0 13.7 4.7L21 15" />
+      <polyline points="3 4 3 9 8 9" />
+      <polyline points="21 20 21 15 16 15" />
+    </svg>
   )
 }

@@ -202,6 +202,9 @@ h1, h2, h3, p { margin: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .cargando { animation-duration: 2.4s; }
+  /* No se quita el giro: es la única señal de que está trabajando.
+     Se hace lento, que es lo que pide la regla de movimiento. */
+  .ico.girando { animation-duration: 2.4s; }
   * { transition: none !important; }
 }
 
@@ -229,6 +232,25 @@ h1, h2, h3, p { margin: 0; }
 }
 .fecha { color: var(--tinta2); font-size: 14px; }
 .enlace.salir { width: auto; padding: 8px 2px; font-size: 14px; }
+
+/* Actualizar y salir, juntos a la derecha del saludo. */
+.acciones-cabecera { display: flex; align-items: center; gap: 4px; flex: none; }
+
+/* Botón de solo icono. Cuadrado completo de objetivo táctil aunque el
+   dibujo mida 22 px: el promotor lo toca de pie y con prisa. */
+.icono-btn {
+  display: grid; place-items: center;
+  width: var(--tocable); height: var(--tocable);
+  padding: 0; border: 0; border-radius: 10px;
+  background: none; color: var(--tinta2); cursor: pointer;
+}
+.icono-btn:active { background: var(--neutro-suave); }
+.icono-btn:focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+.icono-btn[disabled] { cursor: default; }
+
+.ico { display: block; }
+.ico.girando { animation: gira 900ms linear infinite; }
+@keyframes gira { to { transform: rotate(360deg); } }
 
 /* ------------------------------------------------------ la barra --- */
 

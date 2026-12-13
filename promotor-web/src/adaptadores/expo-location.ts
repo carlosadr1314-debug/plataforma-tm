@@ -45,6 +45,23 @@ type Permiso = { granted: boolean; status: 'granted' | 'denied' | 'undetermined'
 
 const hayGps = () => typeof navigator !== 'undefined' && !!navigator.geolocation
 
+// Lo unico que de verdad sabe si hay permiso es el propio GPS cuando
+// lo intenta. Si el vigilante recibe un NO del navegador, se anota
+// aqui y la consulta de permiso deja de contestar que si: asi el
+// mensaje que lee el promotor pasa de "no se esta registrando" —que
+// suena a falla de señal— a "el permiso esta apagado", que es lo que
+// de verdad tiene que arreglar.
+//
+// Se recuerda un rato y no para siempre. Si se quedara pegado, el
+// promotor podria prender el permiso en los ajustes y la aplicacion
+// seguiria diciendole que lo tiene apagado, sin forma de desmentirse:
+// en WebKit no hay a quien preguntarle. Pasados dos minutos se vuelve
+// a intentar, que o funciona —y el aviso se va solo— o lo vuelven a
+// negar y el aviso reaparece.
+const OLVIDAR_NEGATIVA_MS = 2 * 60_000
+let negadoEn = 0
+const estaNegado = () => negadoEn > 0 && Date.now() - negadoEn < OLVIDAR_NEGATIVA_MS
+
 function dePosicion(p: GeolocationPosition): LocationObject {
   return {
     coords: {
@@ -90,14 +107,31 @@ const opciones = (acc?: Accuracy): PositionOptions => ({
  */
 export async function getForegroundPermissionsAsync(): Promise<Permiso> {
   if (!hayGps()) return { granted: false, status: 'denied' }
+  if (estaNegado()) return { granted: false, status: 'denied' }
   try {
     const p = await navigator.permissions.query({ name: 'geolocation' as PermissionName })
     if (p.state === 'granted') return { granted: true, status: 'granted' }
     if (p.state === 'denied') return { granted: false, status: 'denied' }
-    // 'prompt': todavia no lo ha dado. No se pide aqui, que seria
-    // abrirle una ventana de permiso nada mas al abrir la aplicacion.
-    return { granted: false, status: 'undetermined' }
+    // Queda 'prompt', y aqui esta el segundo engaño: Safari concede
+    // la ubicacion POR VISITA, no para siempre. El promotor dice que
+    // si, la ubicacion funciona toda la sesion, recarga la pagina y
+    // la API de permisos vuelve a contestar 'prompt' —porque no hay
+    // un permiso guardado que reportar— aunque el navegador se la
+    // vaya a dar sin volver a preguntar.
+    //
+    // Tratar eso como "no tiene permiso" era dejar el vigilante
+    // apagado y escribirle que lo prendiera. Lo vio en campo: la
+    // barra se quedaba en "Buscando tu ubicación" para siempre.
+    //
+    // En el navegador la unica respuesta honesta a "¿tengo permiso?"
+    // es intentarlo. Se contesta que si y el vigilante lo averigua:
+    // si de verdad no hay permiso no llega ni un punto y la barra lo
+    // dice con el aviso de que no se esta registrando, que es igual
+    // de visible y esta vez cierto.
+    return { granted: true, status: 'undetermined' }
   } catch {
+    // WebKit —todo iPhone, Chrome incluido— ni siquiera responde por
+    // la ubicacion. Mismo criterio.
     return { granted: true, status: 'undetermined' }
   }
 }
@@ -150,6 +184,9 @@ export async function watchPositionAsync(
       const p = dePosicion(bruto)
       const ahora = Date.now()
 
+      // Llego posicion: cualquier negativa anterior quedo atras.
+      negadoEn = 0
+
       if (o.timeInterval && ahora - ultimoEn < o.timeInterval) return
 
       if (o.distanceInterval && ultima) {
@@ -160,7 +197,12 @@ export async function watchPositionAsync(
       ultima = p
       alLlegar(p)
     },
-    () => { /* un error puntual no tumba la vigilancia */ },
+    e => {
+      // Que se acabe el tiempo o que el GPS no fije son tropiezos: el
+      // navegador sigue intentando y no hay nada que decirle al
+      // promotor. Que le nieguen el permiso no lo es.
+      if (e.code === e.PERMISSION_DENIED) negadoEn = Date.now()
+    },
     opciones(o.accuracy),
   )
 

@@ -58,6 +58,13 @@ const REINTENTO_MS = 30_000
 // para preguntar algo que casi siempre no ha cambiado.
 const ESPERA_SALIDA_MS = 45_000
 
+// El texto exacto del aviso de permiso. Es constante porque hay que
+// poder quitarlo despues: si el promotor prende el permiso y vuelve a
+// la aplicacion, el aviso tiene que desaparecer, pero sin borrar de
+// paso un error distinto que todavia no ha leido.
+const AVISO_PERMISO =
+  'La jornada sigue abierta pero el permiso de ubicación está apagado.'
+
 export type Jornada = {
   id: string
   organizacion_id: string
@@ -119,6 +126,12 @@ export function useJornada() {
   // La jornada en curso, para que el callback de ubicacion no se quede
   // con el valor que tenia cuando se suscribio.
   const actual = useRef<Jornada | null>(null)
+
+  // Si hay una operacion larga en vuelo. Se asigna en el repintado, no
+  // en un efecto, porque quien lo lee es una funcion asincrona que
+  // puede correr entre dos repintados.
+  const ocupado = useRef(false)
+  ocupado.current = estado === 'ocupado'
 
   const guardarPunto = useCallback(async (pos: Location.LocationObject) => {
     const j = actual.current
@@ -182,49 +195,115 @@ export function useJornada() {
     return () => alSalirse(null)
   }, [])
 
+  // -------------------------------------------------------------------
+  // Leer el estado del dia desde el servidor
+  //
+  // Esto NO es solo "al abrir". El mismo promotor puede tener su
+  // cuenta abierta en dos lados a la vez —el navegador y la
+  // aplicacion instalada en la pantalla de inicio son dos programas
+  // distintos con la misma sesion— y antes cada uno leia el estado
+  // una sola vez, al montar. Si tomaba su comida en uno, el otro se
+  // quedaba ofreciendosela, y la unica forma de ponerlo al dia era
+  // matar la aplicacion y volver a abrirla.
+  //
+  // Asi que se puede volver a llamar: al regresar al frente y desde
+  // el boton de actualizar. Lo que manda siempre es el servidor.
+  // -------------------------------------------------------------------
+  const leerEstado = useCallback(async () => {
+    // A media operacion larga no se pisa nada: el check-in puede
+    // tardar lo que tarde el GPS, y el servidor todavia no sabe lo
+    // que esta por pasar.
+    if (ocupado.current) return
+
+    // La del dia, abierta o cerrada: hace falta distinguir "todavia
+    // no empieza" de "ya termino".
+    const { data } = await supabase.from('jornada')
+      .select('id,organizacion_id,usuario_id,inicio,fin')
+      .eq('fecha', fechaLocal()).maybeSingle()
+
+    const j = (data ?? null) as Jornada | null
+
+    if (!j) {
+      actual.current = null
+      pararVigilante()
+      setJornada(null)
+      setEstado('cerrada')
+      setComida(null)
+      setComidaTomada(false)
+      setSolicitud(null)
+      return
+    }
+
+    setJornada(j)
+
+    if (j.fin) {
+      actual.current = null
+      pararVigilante()
+      setEstado('terminada')
+      setComida(null)
+      return
+    }
+
+    actual.current = j
+    setEstado('abierta')
+
+    // Si se quedo comiendo y cerro la aplicacion, el contador sigue
+    // donde iba: lo que manda es la hora de inicio que quedo en la
+    // base, no un cronometro de la pantalla.
+    // Todas las del dia, no solo la abierta: hace falta saber si ya
+    // la tomo aunque ya haya vuelto.
+    const { data: cms } = await supabase.from('comida')
+      .select('id,jornada_id,inicio,fin,minutos_asignados')
+      .eq('jornada_id', j.id)
+    const lista = (cms ?? []) as Comida[]
+    const cm = lista.find(x => !x.fin) ?? null
+    setComida(cm)
+    setComidaTomada(lista.length > 0)
+
+    setSolicitud(await ultimaSolicitud(j.id))
+
+    // El permiso de ubicacion. Con la jornada ya abierta, preguntar
+    // no es una ventana salida de la nada: es el dia en curso, que
+    // necesita saber por donde anda. Por eso si nunca se lo han
+    // preguntado se le pregunta aqui, en vez de quedarse callado sin
+    // registrar nada.
+    let permiso = await Location.getForegroundPermissionsAsync()
+    if (!permiso.granted && permiso.status !== 'denied') {
+      permiso = await Location.requestForegroundPermissionsAsync()
+    }
+
+    if (permiso.granted) {
+      // Se quita el aviso de permiso si lo prendio, y SOLO ese: un
+      // error distinto que todavia no ha leido se queda.
+      setAviso((a: string) => (a === AVISO_PERMISO ? '' : a))
+      arrancarVigilante(cm ? 'comida' : 'normal')
+    } else {
+      setAviso(AVISO_PERMISO)
+    }
+  }, [arrancarVigilante])
+
+  /**
+   * Volver a leerlo todo. Es lo que hace el boton de actualizar: en
+   * la aplicacion instalada no hay barra de direcciones, asi que sin
+   * esto no habria forma de recargar.
+   */
+  const recargar = useCallback(async () => {
+    await leerEstado()
+    setPendientes(await vaciar())
+  }, [leerEstado])
+
   // Al abrir la aplicacion: si quedo una jornada abierta —se cerro la
   // aplicacion, se reinicio el telefono— se retoma donde iba.
   useEffect(() => {
     let vivo = true
     ;(async () => {
-      // La del dia, abierta o cerrada: hace falta distinguir "todavia
-      // no empieza" de "ya termino".
-      const { data } = await supabase.from('jornada')
-        .select('id,organizacion_id,usuario_id,inicio,fin')
-        .eq('fecha', fechaLocal()).maybeSingle()
-
+      await leerEstado()
       if (!vivo) return
-      if (data && (data as Jornada).fin) {
-        setJornada(data as Jornada)
-        setEstado('terminada')
-      } else if (data) {
-        actual.current = data as Jornada
-        setJornada(data as Jornada)
-        setEstado('abierta')
-        // Si se quedo comiendo y cerro la aplicacion, el contador
-        // sigue donde iba: lo que manda es la hora de inicio que
-        // quedo en la base, no un cronometro de la pantalla.
-        // Todas las del dia, no solo la abierta: hace falta saber si
-        // ya la tomo aunque ya haya vuelto.
-        const { data: cms } = await supabase.from('comida')
-          .select('id,jornada_id,inicio,fin,minutos_asignados')
-          .eq('jornada_id', (data as Jornada).id)
-        const lista = (cms ?? []) as Comida[]
-        const cm = lista.find(x => !x.fin) ?? null
-        if (cm) setComida(cm)
-        setComidaTomada(lista.length > 0)
-
-        setSolicitud(await ultimaSolicitud((data as Jornada).id))
-
-        const permiso = await Location.getForegroundPermissionsAsync()
-        if (permiso.granted) arrancarVigilante(cm ? 'comida' : 'normal')
-        else setAviso('La jornada sigue abierta pero el permiso de ubicación está apagado.')
-      }
       setPendientes(await cuantosPendientes())
       setListo(true)
     })()
     return () => { vivo = false; pararVigilante() }
-  }, [arrancarVigilante])
+  }, [leerEstado])
 
   // Reintento periodico: lo capturado sin senal se entrega en cuanto
   // vuelve, sin esperar al siguiente punto.
@@ -234,19 +313,18 @@ export function useJornada() {
     return () => clearInterval(t)
   }, [estado])
 
-  // Volver a la aplicacion es la mejor senal de que puede haber red.
+  // Volver a la aplicacion es la mejor senal de que puede haber red, y
+  // ademas es el momento en que mas probable es que el estado haya
+  // cambiado en otro lado: el supervisor ya contesto, o el promotor
+  // hizo algo desde el navegador. Se relee todo, no solo la cola.
   useEffect(() => {
     const sub = AppState.addEventListener('change', async e => {
       if (e !== 'active') return
-      if (actual.current) setPendientes(await vaciar())
-      // Puede que el supervisor haya contestado mientras no miraba.
-      const j = actual.current
-      if (j && solicitud?.estado === 'pendiente') {
-        setSolicitud(await ultimaSolicitud(j.id))
-      }
+      await leerEstado()
+      setPendientes(await vaciar())
     })
     return () => sub.remove()
-  }, [solicitud])
+  }, [leerEstado])
 
   // Mientras espera respuesta se pregunta cada tanto. Es sondeo y no
   // tiempo real a proposito: el promotor puede estar sin señal, y una
@@ -447,6 +525,7 @@ export function useJornada() {
     estado, jornada, pendientes, ultimo, aviso, listo, comida, comidaTomada,
     solicitud,
     checkInSeguridad, cerrar, empezarComida, terminarComida, pedirSalida,
+    recargar,
   }
 }
 
