@@ -20,6 +20,14 @@ export const c = {
   arena:    '#F5F4F1',
   blanco:   '#FFFFFF',
   borde:    '#DFDCD6',
+  // El borde de arriba separa; este IDENTIFICA. Cuando lo unico que
+  // distingue un control —un campo, una opcion sin elegir— de la
+  // pagina es su contorno, ese contorno es informacion y tiene que
+  // contrastar 3:1 contra los dos fondos en los que se usa.
+  // #8E8880 da 3.19:1 sobre arena y 3.51:1 sobre blanco. El --borde
+  // normal da 1.24:1: sirve para separar renglones dentro de una
+  // tarjeta, no para decir "aqui se escribe".
+  bordeControl: '#8E8880',
 
   // Tinta
   tinta:    '#1C1A17',  // 17.4:1 sobre blanco

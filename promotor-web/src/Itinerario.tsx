@@ -7,6 +7,7 @@ import {
 } from './compartido/sinSenal'
 import BarraJornada from './BarraJornada'
 import Dialogo from './Dialogo'
+import Visita, { type Parada } from './Visita'
 
 // =====================================================================
 // El itinerario del dia
@@ -16,17 +17,6 @@ import Dialogo from './Dialogo'
 // el pasillo de una tienda, sin señal, una pantalla vacia significaria
 // que no sabe a donde ir.
 // =====================================================================
-
-type Parada = {
-  id: string
-  hora_estimada: string | null
-  pdv: {
-    codigo: string; nombre: string; direccion: string | null; ciudad: string | null
-    lat: number | null; lng: number | null; radio_checkin: number | null
-  } | null
-  tarea: { nombre: string } | null
-  visita: unknown
-}
 
 const unaVisita = (v: unknown) =>
   (Array.isArray(v) ? v[0] : v) as { estado?: string } | undefined
@@ -149,6 +139,23 @@ export default function Itinerario() {
     return e === 'completada' || e === 'no_realizada'
   }).length
 
+  // La visita ocupa la pantalla entera, no un dialogo: lleva formulario,
+  // fotos y firma adentro, y meterle eso a una ventanita encima de la
+  // ruta deja al promotor capturando en un hueco de 300 px.
+  if (tocada) {
+    const viva = paradas.find(p => p.id === tocada.id) ?? tocada
+    return (
+      <Visita parada={viva}
+              onCerrar={() => setTocada(null)}
+              onCambio={volver => {
+                // Al cambiar de estado se relee la ruta: la tarjeta de
+                // la parada tiene que reflejarlo cuando regrese.
+                void cargar()
+                if (volver) setTocada(null)
+              }} />
+    )
+  }
+
   return (
     <div className="pantalla ancha">
       <header className="cabecera">
@@ -234,17 +241,6 @@ export default function Itinerario() {
         </Dialogo>
       )}
 
-      {tocada && (
-        <Dialogo titulo={tocada.pdv?.nombre ?? 'Punto de venta'}
-                 onCerrar={() => setTocada(null)}
-                 acciones={[{ texto: 'Entendido', principal: true,
-                              onPress: () => setTocada(null) }]}>
-          <p className="ayuda">
-            {tocada.tarea?.nombre ? `${tocada.tarea.nombre}. ` : ''}
-            La pantalla de la visita es lo siguiente que se va a construir aquí.
-          </p>
-        </Dialogo>
-      )}
     </div>
   )
 }

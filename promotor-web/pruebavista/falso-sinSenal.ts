@@ -1,0 +1,57 @@
+import type { Pregunta } from '../src/compartido/reglasFormulario'
+
+export type Sku = { id: string; codigo: string; nombre: string; precio_sugerido: number | null }
+export type FormularioGuardado = { preguntas: Pregunta[]; skus: Sku[] }
+
+const op = (id: string, orden: number, texto: string) => ({ id, orden, texto })
+
+const P = (
+  id: string, orden: number, texto: string, tipo: Pregunta['tipo'],
+  obligatoria = true, config: Record<string, unknown> = {},
+  opciones: { id: string; orden: number; texto: string }[] = [],
+  condiciones: Pregunta['condicion_pregunta'] = [],
+): Pregunta => ({
+  id, orden, texto, tipo, obligatoria, config,
+  opcion_pregunta: opciones, condicion_pregunta: condiciones,
+})
+
+export const PREGUNTAS: Pregunta[] = [
+  P('q1', 1, '¿Quién te atendió en la tienda?', 'texto', true, { bloque: 'Llegada' }),
+  P('q2', 2, '¿Había promotor de la competencia?', 'booleano', true, { bloque: 'Llegada' }),
+  P('q3', 3, '¿De qué marca?', 'texto', true, { bloque: 'Llegada' }, [],
+    [{ depende_de_id: 'q2', operador: 'igual', valor: true }]),
+  P('q4', 4, 'Foto del anaquel completo', 'foto', true, { bloque: 'Anaquel' }),
+  P('q5', 5, 'Caras de frente', 'numero', true, { bloque: 'Anaquel' }),
+  P('q6', 6, '¿Cómo está el acomodo?', 'opcion_unica', true, { bloque: 'Anaquel' },
+    [op('o1', 1, 'Igual que el planograma'), op('o2', 2, 'Parecido'),
+     op('o3', 3, 'Nada que ver')]),
+  P('q7', 7, '¿Qué material POP hay puesto?', 'opcion_multiple', false, { bloque: 'Anaquel' },
+    [op('m1', 1, 'Cenefa'), op('m2', 2, 'Colgante'), op('m3', 3, 'Exhibidor de piso'),
+     op('m4', 4, 'Nada')]),
+  P('q8', 8, 'Precio en góndola', 'precio_sku', true, { bloque: 'Precios' }),
+  P('q9', 9, '¿Hay existencia?', 'existencia_sku', true, { bloque: 'Precios' }),
+  P('q10', 10, 'Fecha de caducidad más próxima', 'fecha', false, { bloque: 'Precios' }),
+  P('q11', 11, 'Código del producto en promoción', 'codigo_barras', false, { bloque: 'Cierre' }),
+  P('q12', 12, 'Firma de quien te atendió', 'firma', true, { bloque: 'Cierre' }),
+]
+
+export const SKUS: Sku[] = [
+  { id: 's1', codigo: '7501001', nombre: 'Detergente multiusos botella 1 L aroma lavanda', precio_sugerido: 38.5 },
+  { id: 's2', codigo: '7501002', nombre: 'Jabón en barra 150 g', precio_sugerido: 12 },
+  { id: 's3', codigo: '7501003', nombre: 'Suavizante concentrado 800 ml', precio_sugerido: 45 },
+]
+
+export async function formularioGuardado(): Promise<FormularioGuardado | null> {
+  return { preguntas: PREGUNTAS, skus: SKUS }
+}
+export async function bajarFormulario() {
+  return { datos: { preguntas: PREGUNTAS, skus: SKUS }, error: '', desactivado: false }
+}
+export async function respuestasGuardadas() { return {} as Record<string, { valor: unknown }> }
+export async function apuntarRespuestas() { /* nada */ }
+export async function apuntar() { /* nada */ }
+export async function sincronizar() { return { ok: true } }
+export async function guardarRuta() { /* nada */ }
+export async function rutaGuardada() { return null }
+export async function nombreGuardado() { return null }
+export async function guardarNombre() { /* nada */ }

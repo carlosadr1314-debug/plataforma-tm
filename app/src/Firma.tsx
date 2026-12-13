@@ -6,33 +6,16 @@ import { c, f, TOCABLE } from './tema'
 // =====================================================================
 // Firma
 //
-// Se guarda como TRAZOS, no como imagen. Una firma son lineas, y
-// guardarla como foto costaria unos 100 KB, una subida mas y una
-// ruta en el bucket; como texto son dos o tres kilobytes que viajan
-// con las respuestas que ya se mandan. Ademas se dibuja nitida a
-// cualquier tamano, que una imagen de 320 px no hace.
-//
-// El formato lleva el tamano del recuadro en el que se firmo, porque
-// sin el no se puede reconstruir la proporcion en la oficina.
+// El recuadro donde se firma. El FORMATO de lo que se guarda no esta
+// aqui: vive en reglasFormulario.ts, que es el archivo que comparten
+// la aplicacion nativa y la web. Ahi esta explicado por que son
+// trazos y no una imagen.
 // =====================================================================
 
-export type FirmaGuardada = {
-  w: number
-  h: number
-  /** Un elemento por trazo, en formato de ruta SVG. */
-  t: string[]
-}
-
-/** Lo que se guarda en la respuesta: texto, para que viaje como las demas. */
-export function serializar(f2: FirmaGuardada) { return JSON.stringify(f2) }
-
-export function leerFirma(valor: unknown): FirmaGuardada | null {
-  if (typeof valor !== 'string' || valor === '') return null
-  try {
-    const o = JSON.parse(valor) as FirmaGuardada
-    return Array.isArray(o?.t) && o.t.length > 0 ? o : null
-  } catch { return null }
-}
+export {
+  type FirmaGuardada, serializar, leerFirma,
+} from './reglasFormulario'
+import { serializar, leerFirma } from './reglasFormulario'
 
 export default function Firma({ valor, onCambio, onDibujando }: {
   valor: unknown

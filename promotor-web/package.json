@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "prueba": "node --experimental-strip-types ../app/pruebas/correr.mjs"
+    "prueba": "node --experimental-strip-types ../app/pruebas/correr.mjs",
+    "ver": "vite --config pruebavista/vite.config.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

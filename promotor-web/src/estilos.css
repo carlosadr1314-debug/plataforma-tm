@@ -378,3 +378,283 @@ h1, h2, h3, p { margin: 0; }
   background: var(--azul-suave); color: var(--azul);
   border-left-color: var(--azul-claro);
 }
+
+/* =====================================================================
+   LA VISITA
+
+   Tres momentos en una sola pantalla: medir qué tan lejos está,
+   levantar el formulario y cerrar. Lo que domina es la cifra de
+   metros, porque es lo único que el promotor necesita leer de un
+   vistazo al llegar a la puerta.
+   ===================================================================== */
+
+.cuerpo { display: grid; gap: var(--separacion); align-content: start; }
+
+.volver { width: auto; padding: 12px 2px; font-size: 15px; text-align: left; }
+
+.pdv-codigo {
+  margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .1em;
+  color: var(--tinta2);
+}
+.pdv-nombre { margin: 2px 0 0; font-size: 22px; line-height: 1.25; }
+.pdv-direccion { margin: 4px 0 0; color: var(--tinta2); font-size: 14px; }
+.pdv-tarea { margin: 6px 0 0; font-size: 15px; font-weight: 600; }
+
+/* ---- el recuadro de la distancia ---- */
+
+/* Neutro mientras mide o si la tienda no tiene coordenadas: pintarlo
+   de verde o rojo antes de saber sería mentir con color. */
+.medida {
+  background: var(--azul-suave);
+  border: 1px solid var(--azul-claro);
+  border-radius: 12px;
+  padding: 16px;
+  text-align: center;
+}
+.medida.ok    { background: var(--exito-suave);   border-color: var(--exito); }
+.medida.lejos { background: var(--naranja-suave); border-color: var(--naranja); }
+.medida.mala  { background: var(--error-suave);   border-color: var(--error-borde); }
+
+.metros {
+  font-family: Archivo, Inter, system-ui, sans-serif;
+  margin: 0; font-weight: 700; font-size: 34px; letter-spacing: .04em;
+  color: var(--azul);
+}
+.medida.ok    .metros { color: var(--exito-texto); }
+.medida.lejos .metros { color: var(--naranja-texto); }
+.medida.mala  .metros { color: var(--error-texto); }
+
+.medida-texto { margin: 6px 0 0; font-size: 15px; }
+.margen-texto { margin: 6px 0 0; font-size: 13px; color: var(--tinta2); }
+
+/* ---- bloque explicativo, cuando hace falta decir qué hacer ---- */
+
+.pendiente {
+  background: var(--blanco);
+  border: 1px solid var(--borde);
+  border-left: 4px solid var(--naranja);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.pendiente-titulo { margin: 0 0 6px; font-size: 16px; }
+.pendiente-texto { margin: 0 0 8px; font-size: 14.5px; color: var(--tinta2); }
+.pendiente-texto:last-child { margin-bottom: 0; }
+
+/* ---- la tarjeta que lleva al formulario ---- */
+
+.tarjeta-form {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; text-align: left;
+  background: var(--blanco);
+  border: 1px solid var(--borde-control);
+  border-radius: 12px;
+  padding: 14px 16px;
+  min-height: 72px;
+  font: inherit; color: var(--tinta); cursor: pointer;
+}
+.tarjeta-form:active { background: var(--neutro-suave); }
+.tarjeta-form:focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+.tarjeta-form-cuerpo { display: grid; gap: 3px; flex: 1; }
+.tarjeta-form-titulo { font-weight: 700; font-size: 16px; }
+.tarjeta-form-texto { font-size: 14px; color: var(--tinta2); }
+.tarjeta-form-flecha { font-size: 26px; color: var(--tinta2); line-height: 1; }
+
+.candado {
+  margin: 0; font-size: 13.5px; color: var(--tinta2); text-align: center;
+}
+
+.btn.grande { font-size: 17px; min-height: 58px; }
+
+/* =====================================================================
+   EL FORMULARIO
+
+   Agrupado por bloque, porque veinticinco preguntas seguidas son un
+   muro y porque el promotor recorre la tienda por zonas.
+   ===================================================================== */
+
+.cuenta-faltan {
+  font-size: 13px; font-weight: 700; text-align: right;
+  color: var(--naranja-texto); flex: none;
+}
+.cuenta-faltan.listo { color: var(--exito-texto); }
+
+.bloque { display: grid; gap: 10px; }
+.bloque-titulo {
+  margin: 10px 0 0; font-size: 11.5px; letter-spacing: .09em;
+  color: var(--tinta2); font-weight: 700;
+}
+
+.campo-pregunta {
+  background: var(--blanco);
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: grid; gap: 10px;
+}
+/* Lo que falta se marca con barra Y con la palabra en el encabezado:
+   el color solo no basta para quien no lo distingue. */
+.campo-pregunta.falta { border-left: 4px solid var(--naranja); }
+
+.pregunta { font-size: 16px; font-weight: 600; line-height: 1.35; }
+.obligatoria { color: var(--error-texto); font-weight: 700; }
+.sin-soporte { margin: 0; font-size: 14px; color: var(--tinta2); }
+.nota { margin: 4px 0 0; font-size: 13px; color: var(--tinta2); text-align: center; }
+
+.campo-texto.area { min-height: 84px; resize: vertical; }
+
+/* ---- opciones ---- */
+
+.dos-botones, .dos-chicos { display: flex; gap: 10px; }
+.dos-botones > .opcion { flex: 1; }
+.lista-opciones { display: grid; gap: 8px; }
+
+.opcion {
+  font: inherit; font-weight: 700; font-size: 15px;
+  min-height: var(--tocable);
+  padding: 12px 14px;
+  border: 1px solid var(--borde-control);
+  border-radius: 10px;
+  background: var(--blanco);
+  color: var(--tinta);
+  cursor: pointer;
+}
+.opcion.ancha { width: 100%; text-align: left; font-weight: 600; }
+.opcion.chica { min-height: 44px; padding: 8px 10px; font-size: 13px; flex: 1; }
+.opcion.on {
+  background: var(--azul); border-color: var(--azul); color: var(--blanco);
+}
+.opcion:active { opacity: .85; }
+.opcion:focus-visible { outline: 3px solid var(--naranja); outline-offset: 2px; }
+
+/* ---- preguntas por SKU ---- */
+
+.skus { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sku {
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--borde);
+}
+.sku:first-child { border-top: 0; padding-top: 0; }
+.sku-nombre { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.sku-codigo { font-size: 11.5px; font-weight: 700; color: var(--tinta2); }
+.sku-texto {
+  font-size: 14.5px; line-height: 1.3;
+  /* Dos renglones y lo demás se corta: la lista tiene cuarenta SKUs y
+     un nombre de cinco renglones la vuelve ilegible. */
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.campo-texto.precio { width: 108px; flex: none; text-align: right; font-size: 17px; }
+.dos-chicos { flex: none; width: 164px; }
+
+/* ---- fotos ---- */
+
+.tiras {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; gap: 10px; flex-wrap: wrap;
+}
+.tira { position: relative; width: 94px; }
+.tira-imagen {
+  display: block; width: 94px; height: 94px; object-fit: cover;
+  border-radius: 10px; border: 1px solid var(--borde);
+  background: var(--neutro-suave);
+}
+.tira-imagen.vacia { display: block; }
+.tira-pie {
+  display: block; margin-top: 4px; font-size: 11px; color: var(--tinta2);
+  text-align: center;
+}
+/* Botón de quitar: 44 px reales aunque la cruz se vea chica. */
+.tira-quitar {
+  position: absolute; top: -10px; right: -10px;
+  width: 44px; height: 44px; padding: 0;
+  display: grid; place-items: center;
+  background: none; border: 0; cursor: pointer; color: var(--blanco);
+  font-size: 0;
+}
+.tira-quitar::before {
+  content: '×';
+  display: grid; place-items: center;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: var(--tinta); font-size: 20px; line-height: 1;
+}
+.tira-quitar:focus-visible { outline: 3px solid var(--azul); outline-offset: -8px; }
+
+.btn.camara { margin-top: 10px; background: var(--blanco); color: var(--azul); }
+
+/* ---- firma ---- */
+
+.firma { position: relative; display: grid; gap: 4px; }
+.firma-lienzo {
+  width: 100%; height: 170px;
+  background: var(--arena);
+  border: 1px solid var(--borde-control);
+  border-radius: 10px;
+  color: var(--tinta);
+  /* Sin esto la página se desplaza mientras el dedo firma y el trazo
+     sale cortado. Es el equivalente de bloquear el scroll en la app. */
+  touch-action: none;
+  cursor: crosshair;
+}
+.firma-marca {
+  position: absolute; top: 72px; left: 0; right: 0;
+  margin: 0; text-align: center; color: var(--tinta2); font-size: 14px;
+  pointer-events: none;
+}
+
+/* ---- código de barras ---- */
+
+.codigo-leido {
+  background: var(--arena); border: 1px solid var(--borde);
+  border-radius: 10px; padding: 10px 12px;
+}
+.codigo-rotulo {
+  margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .09em;
+  color: var(--tinta2);
+}
+.codigo-valor {
+  margin: 2px 0 0; font-family: Archivo, Inter, system-ui, sans-serif;
+  font-weight: 700; font-size: 20px; letter-spacing: .06em;
+  overflow-wrap: anywhere;
+}
+.codigo-botones { display: flex; gap: 10px; margin-top: 10px; }
+.codigo-botones .btn { flex: 1; }
+.codigo-mano { display: grid; gap: 8px; margin-top: 10px; }
+
+/* El visor ocupa la pantalla entera: apuntar a un código con una
+   ventanita de 200 px no se puede. */
+.visor {
+  position: fixed; inset: 0; z-index: 50;
+  background: #000;
+  display: grid; align-content: center; justify-items: center; gap: 16px;
+  padding: 24px;
+}
+.visor-video {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%; object-fit: cover;
+}
+.visor-marco {
+  position: relative;
+  width: min(78vw, 300px); height: 170px;
+  border: 3px solid rgba(255, 255, 255, .9);
+  border-radius: 12px;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45);
+}
+.visor-ayuda {
+  position: relative; margin: 0; color: #fff; font-size: 16px;
+  text-align: center; text-shadow: 0 1px 3px rgba(0, 0, 0, .8);
+}
+.visor-cerrar { position: relative; width: auto; min-width: 180px; }
+
+.cargando.grande { width: 34px; height: 34px; border-width: 4px; }
+
+/* ------------------------------------------------- pantalla chica -- */
+
+/* A 360 px el precio y los dos botones de existencia ya no caben al
+   lado del nombre del SKU: se van abajo, a lo ancho. */
+@media (max-width: 400px) {
+  .sku { flex-wrap: wrap; }
+  .sku-nombre { flex: 1 1 100%; }
+  .campo-texto.precio { width: 100%; text-align: left; }
+  .dos-chicos { width: 100%; }
+}

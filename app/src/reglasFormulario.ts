@@ -160,6 +160,43 @@ export function filaDeRespuesta(p: Pregunta, valor: Valor) {
   }
 }
 
+// ---------------------------------------------------------------------
+// La firma
+//
+// Vive aqui y no en la pantalla que la dibuja porque la escriben dos
+// programas distintos —la aplicacion nativa y la web— y la lee un
+// tercero, el portal. Si cada uno tuviera su propio formato, una
+// firma capturada en iPhone se veria rota en la oficina y nadie
+// sabria de que lado estuvo el error.
+//
+// Se guarda como TRAZOS, no como imagen. Una firma son lineas, y
+// guardarla como foto costaria unos 100 KB, una subida mas y una ruta
+// en el bucket; como texto son dos o tres kilobytes que viajan con
+// las respuestas que ya se mandan. Ademas se dibuja nitida a
+// cualquier tamaño, que una imagen de 320 px no hace.
+//
+// El formato lleva el tamaño del recuadro en el que se firmo, porque
+// sin el no se puede reconstruir la proporcion en la oficina.
+// ---------------------------------------------------------------------
+
+export type FirmaGuardada = {
+  w: number
+  h: number
+  /** Un elemento por trazo, en formato de ruta SVG. */
+  t: string[]
+}
+
+/** Lo que se guarda en la respuesta: texto, para que viaje como las demas. */
+export function serializar(f2: FirmaGuardada) { return JSON.stringify(f2) }
+
+export function leerFirma(valor: unknown): FirmaGuardada | null {
+  if (typeof valor !== 'string' || valor === '') return null
+  try {
+    const o = JSON.parse(valor) as FirmaGuardada
+    return Array.isArray(o?.t) && o.t.length > 0 ? o : null
+  } catch { return null }
+}
+
 /**
  * Los tipos que la aplicacion todavia no sabe capturar. Vacio: ya se
  * capturan todos. Se deja la lista y no se borra el concepto porque
