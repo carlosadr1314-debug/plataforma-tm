@@ -4,6 +4,7 @@ import { useJornada } from './compartido/jornada'
 import { fechaLocal } from './compartido/horario'
 import {
   guardarRuta, rutaGuardada, sincronizar, nombreGuardado, guardarNombre,
+  pendientes,
 } from './compartido/sinSenal'
 import BarraJornada from './BarraJornada'
 import Dialogo from './Dialogo'
@@ -42,9 +43,35 @@ export default function Itinerario() {
   const [saliendo, setSaliendo] = useState(false)
   const [tocada, setTocada] = useState<Parada | null>(null)
   const [refrescando, setRefrescando] = useState(false)
+  const [sinEnviar, setSinEnviar] = useState(0)
 
   const dia = useJornada()
   const nueva = useActualizacion()
+
+  // -------------------------------------------------------------------
+  // Lo hecho sin señal se encima a lo que venga del servidor
+  //
+  // apuntar() escribe en el telefono y sincronizar() lo manda cuando
+  // puede. Entre una cosa y la otra el servidor NO sabe nada, asi que
+  // una ruta recien bajada trae la visita como si no hubiera pasado.
+  //
+  // Sin esta mezcla pasaba esto: el promotor registraba su llegada,
+  // tomaba la foto, y la pantalla volvia a decirle "REGISTRAR
+  // LLEGADA". Volvia a intentarlo y lo mismo, en circulo, mientras en
+  // la ruta seguia marcada como no hecha. Lo capturo en video.
+  //
+  // Lo que manda en SU pantalla es lo que el hizo. El servidor se
+  // entera despues.
+  // -------------------------------------------------------------------
+  const pintar = useCallback(async (ruta: Parada[]) => {
+    const pend = await pendientes()
+    setSinEnviar(Object.keys(pend).length)
+    setParadas(ruta.map(p => {
+      const extra = pend[p.id]
+      if (!extra) return p
+      return { ...p, visita: { ...(unaVisita(p.visita) ?? {}), ...extra } }
+    }))
+  }, [])
 
   const cargar = useCallback(async () => {
     const hoy = fechaLocal()
@@ -52,7 +79,7 @@ export default function Itinerario() {
     // Primero lo guardado, para que haya algo en pantalla ya.
     const [guardadas, nom] = await Promise.all([rutaGuardada(hoy), nombreGuardado()])
     if (guardadas?.paradas?.length) {
-      setParadas(guardadas.paradas as Parada[])
+      await pintar(guardadas.paradas as Parada[])
       setCargando(false)
     }
     if (nom) setNombre(nom)
@@ -90,12 +117,17 @@ export default function Itinerario() {
       return
     }
 
-    setParadas(data as unknown as Parada[])
+    // Se guarda la ruta CRUDA, sin lo pendiente encima: lo pendiente
+    // ya vive en su propia lista, y mezclarlo aqui lo duplicaria y
+    // dejaria apuntes viejos pegados a la ruta para siempre.
     void guardarRuta(hoy, data)
+    await pintar(data as unknown as Parada[])
     setError('')
     setCargando(false)
-    sincronizar().catch(() => {})
-  }, [])
+    // Al terminar de sincronizar se vuelve a pintar: lo que ya salio
+    // deja de contar como pendiente y el aviso baja solo.
+    sincronizar().then(() => pintar(data as unknown as Parada[])).catch(() => {})
+  }, [pintar])
 
   useEffect(() => { cargar() }, [cargar])
 
@@ -189,6 +221,16 @@ export default function Itinerario() {
       </div>
 
       {error !== '' && <div className="aviso" role="alert">{error}</div>}
+
+      {/* Lo que falta por entregar tiene que verse. El caso que nunca
+          debe pasar es cerrar el dia creyendo que todo salio. */}
+      {sinEnviar > 0 && (
+        <div className="aviso ojo" role="status">
+          {sinEnviar === 1
+            ? 'Tienes 1 visita sin enviar; sale sola en cuanto haya señal.'
+            : `Tienes ${sinEnviar} visitas sin enviar; salen solas en cuanto haya señal.`}
+        </div>
+      )}
 
       {cargando && paradas.length === 0 && (
         <div className="centrado" style={{ padding: 30 }}>

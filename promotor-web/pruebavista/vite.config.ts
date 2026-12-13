@@ -31,6 +31,7 @@ export default defineConfig({
     alias: [
       // Los dobles: la pantalla es de verdad, lo que hay detras no.
       { find: /^\.\/compartido\/sinSenal$/, replacement: aqui('./falso-sinSenal.ts') },
+      { find: /^\.\/compartido\/supabase$/, replacement: aqui('./falso-supabase.ts') },
 
       { find: 'expo-location', replacement: aqui('../src/adaptadores/expo-location.ts') },
       { find: '@react-native-async-storage/async-storage', replacement: aqui('../src/almacen.ts') },
@@ -40,6 +41,6 @@ export default defineConfig({
   },
   build: {
     outDir: aqui('./dist'), emptyOutDir: true,
-    rollupOptions: { input: [aqui('./index.html'), aqui('./foto.html'), aqui('./llegada.html')] },
+    rollupOptions: { input: [aqui('./index.html'), aqui('./foto.html'), aqui('./llegada.html'), aqui('./ruta.html')] },
   },
 })

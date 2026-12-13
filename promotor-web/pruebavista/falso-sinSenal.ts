@@ -49,11 +49,18 @@ export async function bajarFormulario() {
 }
 export async function respuestasGuardadas() { return {} as Record<string, { valor: unknown }> }
 export async function apuntarRespuestas() { /* nada */ }
+// La cola de apuntes, en memoria. Se porta como la de verdad: apuntar
+// guarda, pendientes devuelve lo guardado, y sincronizar NO la vacia,
+// para que la prueba vea exactamente lo que pasa cuando no hay señal.
 export const apuntados: Record<string, unknown>[] = []
-export async function apuntar(_id: string, campos: Record<string, unknown>) {
+const cola: Record<string, Record<string, unknown>> = {}
+export async function apuntar(id: string, campos: Record<string, unknown>) {
   apuntados.push(campos)
+  cola[id] = { ...(cola[id] ?? {}), ...campos }
+  return cola
 }
-export async function sincronizar() { return { ok: true } }
+export async function pendientes() { return cola }
+export async function sincronizar() { return 0 }
 export async function guardarRuta() { /* nada */ }
 export async function rutaGuardada() { return null }
 export async function nombreGuardado() { return null }
