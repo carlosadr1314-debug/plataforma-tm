@@ -19,12 +19,28 @@ import Dialogo from './Dialogo'
 
 const RETRASO_MIN = 20
 
+// Cuanto se le da al GPS para el primer arreglo antes de considerar
+// que algo anda mal.
+//
+// Al recargar la pagina, 'ultimo' vuelve a empezar en nulo: el
+// vigilante arranca de cero y todavia no ha llegado ninguna posicion.
+// Sin esta gracia, la barra decia "no se esta registrando tu
+// ubicacion" en el instante mismo de abrir, con el permiso dado y
+// todo funcionando. Un aviso falso al arrancar es peor que ninguno:
+// entrena al promotor a ignorarlo, y el dia que sea cierto tampoco lo
+// va a leer.
+const GRACIA_PRIMER_PUNTO_MS = 90_000
+
 export default function BarraJornada({ dia, primeraVisita }: {
   dia: ReturnType<typeof useJornada>
   primeraVisita: string | null
 }) {
   const [horario, setHorario] = useState<Horario | null | undefined>(undefined)
   const [volviendo, setVolviendo] = useState(false)
+
+  // Desde cuando se esta esperando el primer punto.
+  const [desde] = useState(() => Date.now())
+  const [ahora, setAhora] = useState(() => Date.now())
 
   // El dialogo de salida anticipada.
   const [pidiendo, setPidiendo] = useState(false)
@@ -61,6 +77,14 @@ export default function BarraJornada({ dia, primeraVisita }: {
   }, [traerHorario])
 
   useEffect(() => { if (estado === 'abierta') traerHorario() }, [estado, traerHorario])
+
+  // Un latido mientras no llega el primer punto, para que el aviso
+  // aparezca solo cuando de verdad se haya pasado la espera.
+  useEffect(() => {
+    if (ultimo != null) return
+    const t = setInterval(() => setAhora(Date.now()), 5_000)
+    return () => clearInterval(t)
+  }, [ultimo])
 
   const abierta = estado === 'abierta'
   const terminada = estado === 'terminada'
@@ -105,9 +129,10 @@ export default function BarraJornada({ dia, primeraVisita }: {
 
   if (!listo) return null
 
-  const retrasado = abierta && !enComida && (
+  const esperandoElPrimero = ultimo == null && ahora - desde < GRACIA_PRIMER_PUNTO_MS
+  const retrasado = abierta && !enComida && !esperandoElPrimero && (
     pendientes > 0
-    || (ultimo != null && Date.now() - ultimo.getTime() > RETRASO_MIN * 60_000)
+    || (ultimo != null && ahora - ultimo.getTime() > RETRASO_MIN * 60_000)
     || ultimo == null
   )
   const limite = limiteCheckIn(primeraVisita, horario ?? null)
@@ -144,6 +169,10 @@ export default function BarraJornada({ dia, primeraVisita }: {
         <div className="aviso" role="alert">
           Ya pasó la hora de tu check-in. Hazlo ahora y avísale a tu supervisor.
         </div>
+      )}
+
+      {abierta && esperandoElPrimero && (
+        <div className="aviso ojo">Buscando tu ubicación…</div>
       )}
 
       {retrasado && (

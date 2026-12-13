@@ -64,15 +64,29 @@ function dePosicion(p: GeolocationPosition): LocationObject {
 // que la aplicacion pide cuando de verdad necesita precision.
 const opciones = (acc?: Accuracy): PositionOptions => ({
   enableHighAccuracy: (acc ?? Accuracy.Balanced) >= Accuracy.Balanced,
-  timeout: 20_000,
-  maximumAge: 10_000,
+  // Generoso a proposito. Adentro de una tienda, con techo y sin
+  // satelites a la vista, el primer arreglo tarda; cortarlo a los 20
+  // segundos lo daba por imposible cuando solo iba lento.
+  timeout: 60_000,
+  // Al arrancar vale una posicion reciente: sirve para que la barra
+  // deje de decir que no se esta registrando mientras llega la fina.
+  maximumAge: 60_000,
 })
 
 /**
- * El navegador no deja consultar el permiso sin pedirlo, salvo por la
- * API de permisos, que no esta en todos lados. Donde no esta, se
- * responde 'undetermined' y la aplicacion lo pedira al usarlo: es
- * mejor que decir que si y fallar despues.
+ * Consulta el permiso sin pedirlo.
+ *
+ * El caso incomodo es WebKit —o sea todo iPhone, Chrome incluido, que
+ * ahi por dentro es Safari— donde la API de permisos no responde por
+ * la ubicacion. Antes se devolvia 'denegado' y la aplicacion le decia
+ * al promotor que tenia el permiso apagado, con el permiso dado. Un
+ * mensaje falso que lo manda a buscar en los ajustes del telefono
+ * algo que ya esta bien.
+ *
+ * Cuando no se puede saber, se responde que si y se deja que el
+ * vigilante lo averigue intentando. Si de verdad no hay permiso, no
+ * llega posicion y la barra lo dice con el aviso de que no se esta
+ * registrando, que es igual de visible y esta vez cierto.
  */
 export async function getForegroundPermissionsAsync(): Promise<Permiso> {
   if (!hayGps()) return { granted: false, status: 'denied' }
@@ -80,8 +94,12 @@ export async function getForegroundPermissionsAsync(): Promise<Permiso> {
     const p = await navigator.permissions.query({ name: 'geolocation' as PermissionName })
     if (p.state === 'granted') return { granted: true, status: 'granted' }
     if (p.state === 'denied') return { granted: false, status: 'denied' }
-  } catch { /* sin API de permisos */ }
-  return { granted: false, status: 'undetermined' }
+    // 'prompt': todavia no lo ha dado. No se pide aqui, que seria
+    // abrirle una ventana de permiso nada mas al abrir la aplicacion.
+    return { granted: false, status: 'undetermined' }
+  } catch {
+    return { granted: true, status: 'undetermined' }
+  }
 }
 
 /**
