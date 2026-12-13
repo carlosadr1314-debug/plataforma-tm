@@ -6,6 +6,7 @@ import {
   guardarRuta, rutaGuardada, sincronizar, nombreGuardado, guardarNombre,
 } from './compartido/sinSenal'
 import BarraJornada from './BarraJornada'
+import Dialogo from './Dialogo'
 
 // =====================================================================
 // El itinerario del dia
@@ -47,6 +48,8 @@ export default function Itinerario() {
   const [nombre, setNombre] = useState('')
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
+  const [saliendo, setSaliendo] = useState(false)
+  const [tocada, setTocada] = useState<Parada | null>(null)
 
   const dia = useJornada()
 
@@ -126,7 +129,7 @@ export default function Itinerario() {
           <p className="fecha">{fechaLarga()}</p>
         </div>
         <button type="button" className="enlace salir"
-                onClick={() => { if (confirm('¿Cerrar sesión?')) supabase.auth.signOut() }}>
+                onClick={() => setSaliendo(true)}>
           Salir
         </button>
       </header>
@@ -163,9 +166,7 @@ export default function Itinerario() {
           return (
             <li key={p.id}>
               <button type="button" className={'parada' + (marca ? ' ' + marca.clase : '')}
-                      onClick={() => alert(
-                        'La pantalla de la visita es lo siguiente que se va a construir.\n\n'
-                        + `${p.pdv?.nombre ?? 'Punto de venta'}\n${p.tarea?.nombre ?? ''}`)}
+                      onClick={() => setTocada(p)}
                       aria-label={`Parada ${i + 1}, ${hora}, `
                         + `${p.pdv?.nombre ?? 'sin nombre'}`
                         + (marca ? `, ${marca.txt.toLowerCase()}` : '')}>
@@ -183,6 +184,32 @@ export default function Itinerario() {
           )
         })}
       </ol>
+
+      {saliendo && (
+        <Dialogo titulo="¿Cerrar sesión?" onCerrar={() => setSaliendo(false)}
+                 acciones={[
+                   { texto: 'No, quedarme', onPress: () => setSaliendo(false) },
+                   { texto: 'Cerrar sesión', principal: true,
+                     onPress: () => supabase.auth.signOut() },
+                 ]}>
+          <p className="ayuda">
+            Lo que tengas sin enviar se queda guardado en este teléfono y sale
+            solo cuando vuelvas a entrar.
+          </p>
+        </Dialogo>
+      )}
+
+      {tocada && (
+        <Dialogo titulo={tocada.pdv?.nombre ?? 'Punto de venta'}
+                 onCerrar={() => setTocada(null)}
+                 acciones={[{ texto: 'Entendido', principal: true,
+                              onPress: () => setTocada(null) }]}>
+          <p className="ayuda">
+            {tocada.tarea?.nombre ? `${tocada.tarea.nombre}. ` : ''}
+            La pantalla de la visita es lo siguiente que se va a construir aquí.
+          </p>
+        </Dialogo>
+      )}
     </div>
   )
 }

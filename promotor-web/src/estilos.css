@@ -347,3 +347,6 @@ h1, h2, h3, p { margin: 0; }
   display: grid; gap: 11px; width: 100%; max-width: 440px;
 }
 .dialogo textarea.campo-texto { min-height: 92px; resize: vertical; }
+
+.linea-valor { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.cuenta-digitos { color: var(--tinta2); font-size: 13px; white-space: nowrap; }

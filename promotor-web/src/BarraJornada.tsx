@@ -5,6 +5,7 @@ import {
   type Horario,
 } from './compartido/horario'
 import { sincronizar } from './compartido/sinSenal'
+import Dialogo from './Dialogo'
 
 // =====================================================================
 // La barra de la jornada
@@ -30,6 +31,13 @@ export default function BarraJornada({ dia, primeraVisita }: {
   const [motivo, setMotivo] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [errorSol, setErrorSol] = useState('')
+
+  // Los dialogos de la barra. Son propios y no del navegador: Safari
+  // ofrece suprimir los del navegador y entonces los botones dejan de
+  // responder sin decir por que.
+  const [esperando, setEsperando] = useState(false)
+  const [temprano, setTemprano] = useState<{ salida: string; faltan: string } | null>(null)
+  const [preguntaComida, setPreguntaComida] = useState<number | null>(null)
 
   const {
     estado, jornada, pendientes, ultimo, aviso, listo, comida, comidaTomada,
@@ -64,21 +72,10 @@ export default function BarraJornada({ dia, primeraVisita }: {
 
     if (!antes || solicitud?.estado === 'aprobada') { cerrar(); return }
 
-    if (solicitud?.estado === 'pendiente') {
-      alert('Ya mandaste tu solicitud y tu supervisor todavía no contesta. '
-        + 'En cuanto la autorice vas a poder cerrar tu jornada desde aquí.')
-      return
-    }
+    if (solicitud?.estado === 'pendiente') { setEsperando(true); return }
 
     const faltan = Math.ceil((salida!.getTime() - Date.now()) / 60_000)
-    const seguir = confirm(
-      `Todavía no acaba tu horario.\n\nTu salida es a las ${hhmm(horario!.salida)} `
-      + `y faltan ${enHoras(faltan)}. `
-      + (solicitud?.estado === 'rechazada'
-          ? 'Tu solicitud anterior no fue autorizada. Puedes volver a pedirlo.'
-          : 'Si tienes que irte antes, pídele autorización a tu supervisor.')
-      + '\n\n¿Quieres pedir autorización para salir?')
-    if (seguir) { setMotivo(''); setErrorSol(''); setPidiendo(true) }
+    setTemprano({ salida: hhmm(horario!.salida), faltan: enHoras(faltan) })
   }
 
   const enviarSolicitud = useCallback(async () => {
@@ -206,13 +203,7 @@ export default function BarraJornada({ dia, primeraVisita }: {
         <div className="barra-botones">
           {!comidaTomada && (
             <button type="button" className="btn sec"
-                    onClick={() => {
-                      const min = horario?.minutos_comida ?? 60
-                      if (confirm(`Te tocan ${min} minutos de comida. `
-                        + 'Para volver vas a tener que tomar una foto.\n\n¿Empezar?')) {
-                        empezarComida(min)
-                      }
-                    }}>
+                    onClick={() => setPreguntaComida(horario?.minutos_comida ?? 60)}>
               TOMAR COMIDA
             </button>
           )}
@@ -222,30 +213,70 @@ export default function BarraJornada({ dia, primeraVisita }: {
         </div>
       )}
 
+      {esperando && (
+        <Dialogo titulo="Tu solicitud está esperando"
+                 onCerrar={() => setEsperando(false)}
+                 acciones={[{ texto: 'Entendido', principal: true,
+                              onPress: () => setEsperando(false) }]}>
+          <p className="ayuda">
+            Ya la mandaste y tu supervisor todavía no contesta. En cuanto la
+            autorice vas a poder cerrar tu jornada desde aquí.
+          </p>
+        </Dialogo>
+      )}
+
+      {temprano && (
+        <Dialogo titulo="Todavía no acaba tu horario"
+                 onCerrar={() => setTemprano(null)}
+                 acciones={[
+                   { texto: 'Me quedo', onPress: () => setTemprano(null) },
+                   { texto: 'Pedir salida', principal: true, onPress: () => {
+                       setTemprano(null); setMotivo(''); setErrorSol(''); setPidiendo(true)
+                     } },
+                 ]}>
+          <p className="ayuda">
+            Tu salida es a las {temprano.salida} y faltan {temprano.faltan}.{' '}
+            {solicitud?.estado === 'rechazada'
+              ? 'Tu solicitud anterior no fue autorizada. Puedes volver a pedirlo.'
+              : 'Si tienes que irte antes, pídele autorización a tu supervisor.'}
+          </p>
+        </Dialogo>
+      )}
+
+      {preguntaComida !== null && (
+        <Dialogo titulo="Tomar tu comida"
+                 onCerrar={() => setPreguntaComida(null)}
+                 acciones={[
+                   { texto: 'Todavía no', onPress: () => setPreguntaComida(null) },
+                   { texto: 'Empezar', principal: true, onPress: () => {
+                       empezarComida(preguntaComida); setPreguntaComida(null)
+                     } },
+                 ]}>
+          <p className="ayuda">
+            Te tocan {preguntaComida} minutos. Para volver vas a tener que
+            tomar una foto.
+          </p>
+        </Dialogo>
+      )}
+
       {pidiendo && (
-        <div className="velo" role="dialog" aria-modal="true"
-             aria-label="Pedir salida anticipada">
-          <div className="dialogo">
-            <h2 className="titulo">Pedir salida anticipada</h2>
-            <p className="ayuda">
-              Tu supervisor lo lee y decide. Entre más claro, más rápido te contesta.
-            </p>
-            <label className="etiqueta" htmlFor="motivo-salida">Motivo</label>
-            <textarea id="motivo-salida" className="campo-texto" rows={3}
-                      value={motivo}
-                      onChange={e => { setMotivo(e.target.value); setErrorSol('') }}
-                      placeholder="Se enfermó mi hija y tengo que ir por ella" />
-            {errorSol !== '' && <div className="aviso" role="alert">{errorSol}</div>}
-            <div className="barra-botones">
-              <button type="button" className="btn sec"
-                      onClick={() => setPidiendo(false)}>CANCELAR</button>
-              <button type="button" className="btn" disabled={enviando}
-                      onClick={enviarSolicitud}>
-                {enviando ? 'ENVIANDO…' : 'ENVIAR'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <Dialogo titulo="Pedir salida anticipada"
+                 onCerrar={() => setPidiendo(false)}
+                 acciones={[
+                   { texto: 'Cancelar', onPress: () => setPidiendo(false) },
+                   { texto: enviando ? 'Enviando…' : 'Enviar', principal: true,
+                     onPress: enviarSolicitud },
+                 ]}>
+          <p className="ayuda">
+            Tu supervisor lo lee y decide. Entre más claro, más rápido te contesta.
+          </p>
+          <label className="etiqueta" htmlFor="motivo-salida">Motivo</label>
+          <textarea id="motivo-salida" className="campo-texto" rows={3}
+                    value={motivo}
+                    onChange={e => { setMotivo(e.target.value); setErrorSol('') }}
+                    placeholder="Se enfermó mi hija y tengo que ir por ella" />
+          {errorSol !== '' && <div className="aviso" role="alert">{errorSol}</div>}
+        </Dialogo>
       )}
     </div>
   )

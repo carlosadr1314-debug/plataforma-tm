@@ -59,9 +59,18 @@ export default function Login() {
   const [error, setError] = useState('')
   const [entrando, setEntrando] = useState(false)
 
-  // Con que NIP se intento la ultima vez, para que el envio automatico
-  // no se dispare dos veces con lo mismo.
+  // Con que se intento la ultima vez, para que el envio automatico no
+  // se dispare dos veces con lo mismo.
+  //
+  // Guarda la identidad COMPLETA y no solo el NIP. Guardando solo el
+  // NIP pasaba esto: se equivocaba de empresa, el NIP fallaba, volvia
+  // a corregir la empresa y regresaba con los ocho digitos todavia
+  // puestos. El envio automatico veia el mismo NIP de antes y no
+  // mandaba nada; borrar un digito y volver a escribirlo tampoco
+  // servia, porque quedaba igualito. El promotor se quedaba mirando
+  // un NIP lleno que no hacia nada.
   const intentado = useRef('')
+  const huella = `${empresa}|${codigo}|${nip}`
 
   useEffect(() => {
     (async () => {
@@ -104,10 +113,10 @@ export default function Login() {
   // corrige el ultimo con BORRAR y vuelve a mandarse al completarlo.
   useEffect(() => {
     if (paso !== 'nip' || entrando) return
-    if (nip.length !== LARGO_NIP || intentado.current === nip) return
-    intentado.current = nip
+    if (nip.length !== LARGO_NIP || intentado.current === huella) return
+    intentado.current = huella
     entrar(nip)
-  }, [nip, paso, entrando])
+  }, [nip, paso, entrando, huella])
 
   function escribir(d: string) {
     setError('')
@@ -130,6 +139,9 @@ export default function Login() {
   function irAEmpresa() {
     setEmpresaEscrita(empresa)
     setError('')
+    // Se limpia: si va a cambiar de empresa, el NIP que tecleo era
+    // para otra cuenta. Dejarlo puesto hace creer que ya esta listo.
+    setNip('')
     setPaso('empresa')
   }
 
