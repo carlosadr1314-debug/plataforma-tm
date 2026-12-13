@@ -1,8 +1,28 @@
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase, faltanLlaves } from './compartido/supabase'
+import { useActualizacion } from './actualizacion'
 import Login from './Login'
 import Itinerario from './Itinerario'
+
+/**
+ * El aviso de version nueva. Va aqui arriba y no adentro del
+ * itinerario porque tambien aplica en la pantalla de acceso: si el
+ * promotor todavia no entra, la version que corra cuando entre debe
+ * ser la de hoy.
+ */
+function FranjaVersion() {
+  const nueva = useActualizacion()
+  if (!nueva.hayNueva) return null
+  return (
+    <div className="franja-version" role="status">
+      <span>Hay una versión nueva de la aplicación.</span>
+      <button type="button" className="btn sec chico" onClick={nueva.aplicar}>
+        ACTUALIZAR
+      </button>
+    </div>
+  )
+}
 
 export default function App() {
   const [sesion, setSesion] = useState<Session | null>(null)
@@ -42,7 +62,10 @@ export default function App() {
     )
   }
 
-  if (!sesion) return <Login />
-
-  return <Itinerario />
+  return (
+    <>
+      <FranjaVersion />
+      {sesion ? <Itinerario /> : <Login />}
+    </>
+  )
 }

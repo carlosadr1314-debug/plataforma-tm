@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#16324F" />
+  
+  <g fill="none" stroke="#FFFFFF" stroke-width="18.04"
+     stroke-linecap="round" stroke-linejoin="round">
+    <line x1="92" y1="229.76" x2="420" y2="229.76" />
+    <line x1="92" y1="347.84000000000003" x2="420" y2="347.84000000000003" />
+  </g>
+  <g fill="#FFFFFF">
+    <rect x="101.84" y="151.04" width="65.60000000000001" height="78.72" rx="8.200000000000001" />
+    <rect x="224.84" y="173.08159999999998" width="65.60000000000001" height="56.678399999999996" rx="8.200000000000001" />
+    <rect x="347.84" y="151.04" width="65.60000000000001" height="78.72" rx="8.200000000000001" />
+    <rect x="101.84" y="291.1616" width="65.60000000000001" height="56.678399999999996" rx="8.200000000000001" />
+  </g>
+  <g fill="none" stroke="#E8622A" stroke-width="22.549999999999997"
+     stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="233.04000000000002,308.48 279.78000000000003,352.10400000000004 357.68,267.97200000000004" />
+  </g>
+</svg>

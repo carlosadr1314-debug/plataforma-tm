@@ -1,6 +1,9 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { join, posix } from 'node:path'
 
 // =====================================================================
 // La logica no se copia: se comparte
@@ -28,11 +31,80 @@ import { fileURLToPath } from 'node:url'
 
 const aqui = (p: string) => fileURLToPath(new URL(p, import.meta.url))
 
+// =====================================================================
+// El service worker, con la lista real de archivos
+//
+// sw-plantilla.js esta escrito a mano y ahi se explica que hace. Lo
+// unico que no puede saber por si solo es COMO se llaman los archivos
+// compilados, porque vite les pone un hash en el nombre en cada
+// compilada. Este complemento se los escribe adentro.
+//
+// Se hace asi y no con una libreria de service workers porque son
+// cuarenta lineas de lista y un reemplazo de texto, contra una
+// dependencia que genera un archivo que nadie en el equipo podria
+// leer el dia que algo se cachee mal. Lo que se publica se puede
+// abrir y entender.
+// =====================================================================
+function serviceWorker(): Plugin {
+  let base = '/'
+  let carpetaPublica = ''
+  return {
+    name: 'tm-service-worker',
+    apply: 'build',
+    configResolved(c) {
+      base = c.base
+      carpetaPublica = c.publicDir
+    },
+    generateBundle(_opciones, paquete) {
+      const conBase = (f: string) => posix.join(base, f)
+
+      // Lo que acaba de compilar vite.
+      const compilados = Object.keys(paquete).map(conBase)
+
+      // Y lo que se copia de public/ tal cual, que vite no pone en el
+      // paquete. Se lee la carpeta en vez de escribir la lista a mano:
+      // una lista a mano se queda sin el icono que alguien agregue.
+      const publicos: string[] = []
+      const recorrer = (dir: string, prefijo: string) => {
+        for (const n of readdirSync(dir)) {
+          const completo = join(dir, n)
+          if (statSync(completo).isDirectory()) recorrer(completo, prefijo + n + '/')
+          else publicos.push(conBase(prefijo + n))
+        }
+      }
+      try { recorrer(carpetaPublica, '') } catch { /* sin carpeta public */ }
+
+      const indice = conBase('index.html')
+      const concha = [...new Set([indice, ...compilados, ...publicos])].sort()
+
+      // La version sale de la propia lista: si cambio un solo archivo,
+      // cambia el nombre del cache y el viejo se tira.
+      const version = createHash('sha256')
+        .update(concha.join('|')).digest('hex').slice(0, 12)
+
+      const plantilla = readFileSync(aqui('./sw-plantilla.js'), 'utf8')
+      this.emitFile({
+        type: 'asset',
+        fileName: 'sw.js',
+        // replaceAll y no replace: replace cambia solo la primera
+        // aparicion, y la primera estaba en el comentario de arriba.
+        // La lista entera se metio adentro del comentario y el service
+        // worker salio sin lista, callado. Se vio al revisar el
+        // compilado, no al compilar.
+        source: plantilla
+          .replaceAll('__CONCHA__', JSON.stringify(concha, null, 2))
+          .replaceAll('__VERSION__', version)
+          .replaceAll('__INDICE__', indice),
+      })
+    },
+  }
+}
+
 export default defineConfig({
   // Al publicarse cuelga de /plataforma-tm/promotor/, no de la raiz.
   // En desarrollo queda en '/' y no estorba.
   base: process.env.VITE_BASE ?? '/',
-  plugins: [react()],
+  plugins: [react(), serviceWorker()],
   resolve: {
     alias: {
       '@react-native-async-storage/async-storage': aqui('./src/almacen.ts'),

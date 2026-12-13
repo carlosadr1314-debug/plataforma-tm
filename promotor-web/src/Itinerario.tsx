@@ -8,6 +8,7 @@ import {
 import BarraJornada from './BarraJornada'
 import Dialogo from './Dialogo'
 import Visita, { type Parada } from './Visita'
+import { useActualizacion } from './actualizacion'
 
 // =====================================================================
 // El itinerario del dia
@@ -43,6 +44,7 @@ export default function Itinerario() {
   const [refrescando, setRefrescando] = useState(false)
 
   const dia = useJornada()
+  const nueva = useActualizacion()
 
   const cargar = useCallback(async () => {
     const hoy = fechaLocal()
@@ -109,9 +111,12 @@ export default function Itinerario() {
   const actualizar = useCallback(async () => {
     if (refrescando) return
     setRefrescando(true)
-    try { await Promise.all([cargar(), dia.recargar()]) }
+    // De paso se pregunta si hay version nueva de la aplicacion: el
+    // promotor que le pica a actualizar quiere todo al dia, no solo
+    // los datos.
+    try { await Promise.all([cargar(), dia.recargar(), nueva.buscar()]) }
     finally { setRefrescando(false) }
-  }, [cargar, dia, refrescando])
+  }, [cargar, dia, nueva, refrescando])
 
   // Volver a la aplicacion vale como actualizar: la ruta tambien pudo
   // cambiar mientras no la miraba. El estado de la jornada se relee
