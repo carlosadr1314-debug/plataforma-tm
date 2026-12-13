@@ -1,0 +1,1 @@
+../../../app/src/reglasFormulario.ts

@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "types": ["vite/client", "node"],
+    "paths": {
+      "@react-native-async-storage/async-storage": ["./src/almacen.ts"]
+    }
+  },
+  "include": ["src", "vite.config.ts"],
+
+  // De la carpeta compartida solo se usan los modulos sin React
+  // Native. Las pantallas de la aplicacion nativa viven ahi tambien
+  // —es la misma carpeta, enlazada— pero aqui no se compilan: esas se
+  // escriben de nuevo para el navegador.
+  "exclude": [
+    "src/compartido/**/*.tsx",
+    "src/compartido/avisos.ts",
+    "src/compartido/fotos.ts",
+    "src/compartido/jornada.ts"
+  ]
+}
