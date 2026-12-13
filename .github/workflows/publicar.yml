@@ -1,4 +1,4 @@
-name: Publicar backoffice
+name: Publicar portal y aplicación del promotor
 
 on:
   push:
@@ -22,13 +22,16 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
-      - name: Instalar dependencias
+      # ---------------------------------------------------------------
+      # El portal, en la raiz
+      # ---------------------------------------------------------------
+      - name: Instalar dependencias del portal
         working-directory: backoffice
         run: npm ci || npm install
 
-      - name: Compilar
+      - name: Compilar el portal
         working-directory: backoffice
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
@@ -38,6 +41,32 @@ jobs:
 
       - name: Preparar rutas internas
         run: cp backoffice/dist/index.html backoffice/dist/404.html
+
+      # ---------------------------------------------------------------
+      # La aplicacion del promotor, colgando de /promotor/
+      #
+      # Va publicada y no solo en la maquina de desarrollo porque la
+      # ubicacion y la camara solo funcionan en un sitio seguro: un
+      # telefono abriendo http://192.168.x.x las tiene bloqueadas por
+      # el navegador. Aqui sale con HTTPS, que es lo unico donde se
+      # puede probar de verdad.
+      # ---------------------------------------------------------------
+      - name: Instalar dependencias de la aplicación
+        working-directory: promotor-web
+        run: npm ci || npm install
+
+      - name: Compilar la aplicación
+        working-directory: promotor-web
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_BASE: /${{ github.event.repository.name }}/promotor/
+        run: npm run build
+
+      - name: Juntar las dos en un solo sitio
+        run: |
+          mkdir -p backoffice/dist/promotor
+          cp -R promotor-web/dist/. backoffice/dist/promotor/
 
       - uses: actions/upload-pages-artifact@v3
         with:
