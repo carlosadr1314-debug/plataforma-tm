@@ -18,8 +18,12 @@ import { fileURLToPath } from 'node:url'
 // compartido pide './supabase' encuentra el del navegador por simple
 // cercania — sin alias, y viendo lo mismo el empaquetador y tsc.
 //
-// Lo unico que si necesita alias es AsyncStorage, que no es un camino
-// relativo sino un paquete.
+// Lo que si necesita alias son los paquetes, que no son caminos
+// relativos: AsyncStorage, el poquito de React Native que usa
+// jornada.ts (AppState) y expo-location. Los tres tienen su adaptador
+// en src/adaptadores, con la misma firma, y asi jornada.ts —465
+// lineas con check-in, comida, cierre y salida anticipada— corre aqui
+// sin una sola linea distinta.
 // =====================================================================
 
 const aqui = (p: string) => fileURLToPath(new URL(p, import.meta.url))
@@ -32,6 +36,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@react-native-async-storage/async-storage': aqui('./src/almacen.ts'),
+      'react-native': aqui('./src/adaptadores/react-native.ts'),
+      'expo-location': aqui('./src/adaptadores/expo-location.ts'),
     },
     // Sin esto el empaquetador seguiria cada enlace hasta app/src, se
     // saldria de este proyecto y se toparia con el tsconfig de Expo.

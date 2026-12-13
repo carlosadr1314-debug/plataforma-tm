@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase, faltanLlaves } from './compartido/supabase'
 import Login from './Login'
+import Itinerario from './Itinerario'
 
 export default function App() {
   const [sesion, setSesion] = useState<Session | null>(null)
@@ -43,23 +44,5 @@ export default function App() {
 
   if (!sesion) return <Login />
 
-  // Lo que sigue: el itinerario del dia. Por ahora, la constancia de
-  // que la sesion quedo abierta de verdad contra la base.
-  return (
-    <div className="pantalla">
-      <div className="marca">PLATAFORMA TM</div>
-      <div className="sub-marca">Aplicación del promotor</div>
-      <div className="caja">
-        <h1 className="titulo">Sesión iniciada</h1>
-        <p className="ayuda">
-          Entraste correctamente. El itinerario del día es lo siguiente que
-          se va a construir aquí.
-        </p>
-        <button type="button" className="btn sec"
-                onClick={() => supabase.auth.signOut()}>
-          CERRAR SESIÓN
-        </button>
-      </div>
-    </div>
-  )
+  return <Itinerario />
 }

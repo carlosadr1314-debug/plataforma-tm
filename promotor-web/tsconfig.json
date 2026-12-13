@@ -13,7 +13,9 @@
     "isolatedModules": true,
     "types": ["vite/client", "node"],
     "paths": {
-      "@react-native-async-storage/async-storage": ["./src/almacen.ts"]
+      "@react-native-async-storage/async-storage": ["./src/almacen.ts"],
+      "react-native": ["./src/adaptadores/react-native.ts"],
+      "expo-location": ["./src/adaptadores/expo-location.ts"]
     }
   },
   "include": ["src", "vite.config.ts"],
@@ -24,8 +26,6 @@
   // escriben de nuevo para el navegador.
   "exclude": [
     "src/compartido/**/*.tsx",
-    "src/compartido/avisos.ts",
-    "src/compartido/fotos.ts",
-    "src/compartido/jornada.ts"
+    "src/compartido/fotos-nativo-no-usado.ts"
   ]
 }

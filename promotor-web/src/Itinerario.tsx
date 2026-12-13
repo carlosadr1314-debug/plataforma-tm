@@ -1,0 +1,188 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { supabase } from './compartido/supabase'
+import { useJornada } from './compartido/jornada'
+import { fechaLocal } from './compartido/horario'
+import {
+  guardarRuta, rutaGuardada, sincronizar, nombreGuardado, guardarNombre,
+} from './compartido/sinSenal'
+import BarraJornada from './BarraJornada'
+
+// =====================================================================
+// El itinerario del dia
+//
+// Lo primero que abre el promotor. Se pinta de inmediato con lo que
+// quedo guardado del dia y despues se refresca contra el servidor: en
+// el pasillo de una tienda, sin señal, una pantalla vacia significaria
+// que no sabe a donde ir.
+// =====================================================================
+
+type Parada = {
+  id: string
+  hora_estimada: string | null
+  pdv: {
+    codigo: string; nombre: string; direccion: string | null; ciudad: string | null
+    lat: number | null; lng: number | null; radio_checkin: number | null
+  } | null
+  tarea: { nombre: string } | null
+  visita: unknown
+}
+
+const unaVisita = (v: unknown) =>
+  (Array.isArray(v) ? v[0] : v) as { estado?: string } | undefined
+
+function fechaLarga() {
+  const t = new Date().toLocaleDateString('es-MX',
+    { weekday: 'long', day: 'numeric', month: 'long' })
+  return t.charAt(0).toUpperCase() + t.slice(1)
+}
+
+const ESTADOS: Record<string, { txt: string; clase: string }> = {
+  completada:  { txt: 'COMPLETADA', clase: 'ok' },
+  en_curso:    { txt: 'EN CURSO',   clase: 'curso' },
+  no_realizada:{ txt: 'NO SE HIZO', clase: 'no' },
+}
+
+export default function Itinerario() {
+  const [paradas, setParadas] = useState<Parada[]>([])
+  const [nombre, setNombre] = useState('')
+  const [cargando, setCargando] = useState(true)
+  const [error, setError] = useState('')
+
+  const dia = useJornada()
+
+  const cargar = useCallback(async () => {
+    const hoy = fechaLocal()
+
+    // Primero lo guardado, para que haya algo en pantalla ya.
+    const [guardadas, nom] = await Promise.all([rutaGuardada(hoy), nombreGuardado()])
+    if (guardadas?.paradas?.length) {
+      setParadas(guardadas.paradas as Parada[])
+      setCargando(false)
+    }
+    if (nom) setNombre(nom)
+
+    const { data: s } = await supabase.auth.getSession()
+    const uid = s.session?.user?.id ?? null
+
+    const [perfil, resp] = await Promise.all([
+      uid
+        ? supabase.from('usuario').select('nombre').eq('id', uid).maybeSingle()
+        : Promise.resolve({ data: null as { nombre: string } | null }),
+      // El aislamiento lo hace la base: esta consulta no filtra por
+      // usuario, las politicas de seguridad solo devuelven su ruta.
+      supabase.from('itinerario')
+        .select(`id,hora_estimada,cliente_id,
+                 pdv:pdv_id(codigo,nombre,direccion,ciudad,lat,lng,radio_checkin),
+                 tarea:tarea_id(nombre,formulario_id),
+                 visita(id,estado,check_in,check_out,distancia_pdv,motivo_no_visita)`)
+        .eq('fecha_programada', hoy)
+        .order('hora_estimada'),
+    ])
+
+    if (perfil.data?.nombre) {
+      setNombre(perfil.data.nombre)
+      void guardarNombre(perfil.data.nombre)
+    }
+
+    const { data, error: err } = resp
+    if (err || !data) {
+      if (!guardadas?.paradas?.length) {
+        setError('No se pudo bajar tu ruta. Revisa que tengas señal; '
+          + 'si ya la habías abierto hoy, aparecerá sola al volver la conexión.')
+      }
+      setCargando(false)
+      return
+    }
+
+    setParadas(data as unknown as Parada[])
+    void guardarRuta(hoy, data)
+    setError('')
+    setCargando(false)
+    sincronizar().catch(() => {})
+  }, [])
+
+  useEffect(() => { cargar() }, [cargar])
+
+  // La hora de la primera parada: contra ella se mide el limite del
+  // check-in de seguridad.
+  const primeraVisita = useMemo(() => {
+    const horas = paradas
+      .map(p => p.hora_estimada)
+      .filter((h): h is string => !!h)
+      .sort()
+    return horas[0] ? horas[0].slice(0, 5) : null
+  }, [paradas])
+
+  const hechas = paradas.filter(p => {
+    const e = unaVisita(p.visita)?.estado
+    return e === 'completada' || e === 'no_realizada'
+  }).length
+
+  return (
+    <div className="pantalla ancha">
+      <header className="cabecera">
+        <div>
+          <h1 className="saludo">{nombre ? `Hola, ${nombre.split(' ')[0]}` : 'Hola'}</h1>
+          <p className="fecha">{fechaLarga()}</p>
+        </div>
+        <button type="button" className="enlace salir"
+                onClick={() => { if (confirm('¿Cerrar sesión?')) supabase.auth.signOut() }}>
+          Salir
+        </button>
+      </header>
+
+      <BarraJornada dia={dia} primeraVisita={primeraVisita} />
+
+      <div className="tope-ruta">
+        <h2 className="titulo-seccion">Tu ruta de hoy</h2>
+        <span className="cifras conteo">{hechas} de {paradas.length}</span>
+      </div>
+
+      {error !== '' && <div className="aviso" role="alert">{error}</div>}
+
+      {cargando && paradas.length === 0 && (
+        <div className="centrado" style={{ padding: 30 }}>
+          <span className="cargando" role="status" aria-label="Cargando tu ruta" />
+        </div>
+      )}
+
+      {!cargando && paradas.length === 0 && error === '' && (
+        <div className="caja">
+          <p className="ayuda">
+            Hoy no tienes visitas programadas. Si crees que es un error,
+            háblalo con tu supervisor.
+          </p>
+        </div>
+      )}
+
+      <ol className="paradas">
+        {paradas.map((p, i) => {
+          const e = unaVisita(p.visita)?.estado
+          const marca = e ? ESTADOS[e] : null
+          const hora = p.hora_estimada?.slice(0, 5) ?? '—'
+          return (
+            <li key={p.id}>
+              <button type="button" className={'parada' + (marca ? ' ' + marca.clase : '')}
+                      onClick={() => alert(
+                        'La pantalla de la visita es lo siguiente que se va a construir.\n\n'
+                        + `${p.pdv?.nombre ?? 'Punto de venta'}\n${p.tarea?.nombre ?? ''}`)}
+                      aria-label={`Parada ${i + 1}, ${hora}, `
+                        + `${p.pdv?.nombre ?? 'sin nombre'}`
+                        + (marca ? `, ${marca.txt.toLowerCase()}` : '')}>
+                <span className="parada-hora cifras">{hora}</span>
+                <span className="parada-cuerpo">
+                  <b>{p.pdv?.nombre ?? 'Punto de venta'}</b>
+                  <small>
+                    {p.pdv?.direccion ?? ''}{p.pdv?.ciudad ? `, ${p.pdv.ciudad}` : ''}
+                  </small>
+                  {p.tarea?.nombre && <small className="tarea">{p.tarea.nombre}</small>}
+                </span>
+                {marca && <span className={'marca ' + marca.clase}>{marca.txt}</span>}
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
+}

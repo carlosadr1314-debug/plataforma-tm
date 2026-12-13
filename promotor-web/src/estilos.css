@@ -212,3 +212,138 @@ h1, h2, h3, p { margin: 0; }
   padding: 0; margin: -1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
+
+/* =====================================================================
+   Itinerario y barra de jornada
+   ===================================================================== */
+
+.pantalla.ancha { max-width: 640px; }
+
+.cabecera {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 10px; margin-bottom: 12px;
+}
+.saludo {
+  font-family: Archivo, Inter, system-ui, sans-serif;
+  font-weight: 700; font-size: 25px; color: var(--tinta);
+}
+.fecha { color: var(--tinta2); font-size: 14px; }
+.enlace.salir { width: auto; padding: 8px 2px; font-size: 14px; }
+
+/* ------------------------------------------------------ la barra --- */
+
+.barra {
+  background: var(--blanco);
+  border: 1px solid var(--borde);
+  border-radius: 14px;
+  padding: 14px;
+  display: grid; gap: 11px;
+  margin-bottom: 20px;
+}
+.barra-tope { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.barra-estado {
+  display: flex; align-items: center; gap: 8px;
+  font-family: Archivo, Inter, system-ui, sans-serif;
+  font-weight: 700; font-size: 17px;
+}
+.punto-estado { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.punto-estado.vivo   { background: var(--exito); }
+.punto-estado.quieto { background: var(--tinta2); }
+.punto-estado.fin    { background: var(--azul-claro); }
+.barra-horario { color: var(--tinta2); font-size: 13.5px; margin-top: 2px; }
+
+.pendientes-cola {
+  background: var(--naranja-suave); color: var(--naranja-texto);
+  border-radius: 999px; padding: 4px 10px;
+  font-size: 12.5px; font-weight: 700; white-space: nowrap; flex: none;
+}
+
+.barra-botones { display: flex; gap: 10px; flex-wrap: wrap; }
+.barra-botones .btn { flex: 1 1 140px; }
+
+.aviso.ok {
+  background: #E3F1E9; color: #145434; border-left-color: var(--exito);
+}
+
+/* El contador de la comida. Cifra grande: se mira de reojo. */
+.contador {
+  background: var(--azul-suave); border-radius: 10px;
+  padding: 10px 14px; display: flex; align-items: baseline;
+  justify-content: space-between; gap: 10px;
+}
+.contador.pasado { background: var(--naranja-suave); }
+.contador-cifra {
+  font-family: Archivo, Inter, system-ui, sans-serif;
+  font-weight: 700; font-size: 32px; color: var(--azul);
+}
+.contador.pasado .contador-cifra { color: var(--naranja-texto); }
+
+/* ------------------------------------------------------- la ruta --- */
+
+.tope-ruta {
+  display: flex; align-items: baseline; justify-content: space-between;
+  margin-bottom: 10px;
+}
+.titulo-seccion {
+  font-family: Archivo, Inter, system-ui, sans-serif;
+  font-weight: 700; font-size: 18px;
+}
+.conteo { color: var(--tinta2); font-size: 14px; font-weight: 500; }
+
+.paradas { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+
+.parada {
+  width: 100%;
+  display: flex; align-items: flex-start; gap: 12px;
+  text-align: left;
+  background: var(--blanco);
+  border: 1px solid var(--borde);
+  /* El canto de color dice el estado sin que haya que leer la etiqueta.
+     Pero la etiqueta va igual: el color nunca carga el dato solo. */
+  border-left: 5px solid var(--borde);
+  border-radius: 12px;
+  padding: 13px 14px;
+  min-height: var(--tocable);
+  font: inherit; color: inherit; cursor: pointer;
+}
+.parada:active { background: var(--arena); }
+.parada:focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+.parada.ok    { border-left-color: var(--exito); }
+.parada.curso { border-left-color: var(--naranja); }
+.parada.no    { border-left-color: var(--tinta2); }
+
+.parada-hora {
+  font-family: Archivo, Inter, system-ui, sans-serif;
+  font-weight: 700; font-size: 16px; color: var(--azul);
+  min-width: 48px; flex: none; padding-top: 1px;
+}
+.parada-cuerpo { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.parada-cuerpo b { font-size: 16px; }
+.parada-cuerpo small { color: var(--tinta2); font-size: 13px; }
+.parada-cuerpo small.tarea { color: var(--azul); font-weight: 500; }
+
+.marca {
+  font-size: 10.5px; font-weight: 700; letter-spacing: .06em;
+  padding: 3px 8px; border-radius: 999px; white-space: nowrap; flex: none;
+  /* Arriba, a la altura del nombre de la tienda. Al centro empujaba la
+     direccion y la partia en dos renglones sin razon. */
+  align-self: flex-start;
+  margin-top: 2px;
+}
+.marca.ok    { background: #E3F1E9; color: #145434; }
+.marca.curso { background: var(--naranja-suave); color: var(--naranja-texto); }
+.marca.no    { background: var(--arena); color: var(--tinta2); border: 1px solid var(--borde); }
+
+/* ----------------------------------------------------- el dialogo -- */
+
+.velo {
+  position: fixed; inset: 0; z-index: 50;
+  background: rgba(28,26,23,.55);
+  display: flex; align-items: center; justify-content: center;
+  padding: 20px;
+}
+.dialogo {
+  background: var(--blanco); border-radius: 14px; padding: 18px;
+  display: grid; gap: 11px; width: 100%; max-width: 440px;
+}
+.dialogo textarea.campo-texto { min-height: 92px; resize: vertical; }
