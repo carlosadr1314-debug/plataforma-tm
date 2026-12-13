@@ -1,0 +1,214 @@
+/* =====================================================================
+   Aplicación del promotor, en el navegador
+
+   Mismo concepto que la nativa: tablero de operación de piso. Se lee
+   de un vistazo, a la distancia del brazo, bajo mala luz de tienda y
+   con una mano. Cifras grandes, nada apretado, ningún objeto tocable
+   por debajo de 48 px.
+
+   Los colores llegan como variables desde compartido/tema.ts; aquí
+   solo se usan.
+   ===================================================================== */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body, #raiz { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--arena);
+  color: var(--tinta);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  /* Respeta el notch y la barra de gestos. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+           env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-text-size-adjust: 100%;
+}
+
+/* El promotor trabaja de pie y con prisa: que un toque sostenido no
+   seleccione texto ni saque el menú de copiar. En los campos sí se
+   permite, que ahí sí escribe. */
+body { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+input, textarea { -webkit-user-select: text; user-select: text; }
+
+h1, h2, h3, p { margin: 0; }
+
+.cifras { font-variant-numeric: tabular-nums; }
+
+/* --------------------------------------------------- pantalla ----- */
+
+.pantalla {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px 10px;
+  max-width: 520px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.centrado { align-items: center; justify-content: center; }
+
+.marca {
+  font-family: Archivo, Inter, system-ui, sans-serif;
+  font-weight: 700; font-size: 21px; letter-spacing: .12em;
+  color: var(--azul); text-align: center;
+}
+.sub-marca {
+  text-align: center; color: var(--tinta2); font-size: 13.5px;
+  margin-top: 2px; margin-bottom: 13px;
+}
+
+.caja {
+  background: var(--blanco);
+  border: 1px solid var(--borde);
+  border-radius: 14px;
+  padding: 16px;
+  display: grid;
+  gap: 11px;
+}
+
+.titulo {
+  font-family: Archivo, Inter, system-ui, sans-serif;
+  font-weight: 700; font-size: 22px; color: var(--tinta);
+}
+.ayuda { color: var(--tinta2); font-size: 14px; }
+
+.etiqueta {
+  font-size: 11.5px; letter-spacing: .09em; font-weight: 700;
+  color: var(--tinta2); text-transform: uppercase;
+}
+
+/* ------------------------------------------------------- campos ---- */
+
+.casilla {
+  background: var(--arena);
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 6px;
+  min-height: 70px;
+}
+
+.valor {
+  font-family: Archivo, Inter, system-ui, sans-serif;
+  font-weight: 700; font-size: 30px; letter-spacing: .12em;
+  font-variant-numeric: tabular-nums;
+  color: var(--tinta);
+}
+.valor.vacio { color: var(--tinta2); }
+
+.campo-texto {
+  font: inherit;
+  font-size: 19px;
+  padding: 13px 14px;
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  background: var(--arena);
+  color: var(--tinta);
+  width: 100%;
+  min-height: var(--tocable);
+}
+.campo-texto:focus-visible { outline: 3px solid var(--azul); outline-offset: 1px; }
+
+/* Los puntos del NIP. Se ve cuántos van sin enseñar cuáles. */
+.puntos { display: flex; gap: 10px; align-items: center; min-height: 36px; }
+.punto {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--azul-claro);
+}
+.punto.lleno { background: var(--azul); border-color: var(--azul); }
+
+/* ------------------------------------------------------ botones ---- */
+
+.btn {
+  font: inherit; font-weight: 700; font-size: 15px; letter-spacing: .05em;
+  min-height: var(--tocable);
+  padding: 12px 16px;
+  border: 1px solid var(--azul);
+  border-radius: 10px;
+  background: var(--azul);
+  color: var(--blanco);
+  cursor: pointer;
+  width: 100%;
+}
+.btn:active { opacity: .85; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.sec { background: var(--blanco); color: var(--azul); }
+.btn:focus-visible { outline: 3px solid var(--naranja); outline-offset: 2px; }
+
+.enlace {
+  background: none; border: 0; padding: 12px;
+  min-height: var(--tocable);
+  color: var(--azul); font: inherit; font-weight: 500;
+  text-decoration: underline; cursor: pointer; width: 100%;
+}
+.enlace:focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+
+/* ------------------------------------------------------ teclado ---- */
+
+.teclado {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--separacion);
+  margin-top: 14px;
+}
+.tecla {
+  font-family: Archivo, Inter, system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 25px;
+  font-variant-numeric: tabular-nums;
+  /* 56 px: por encima del minimo tocable de 48 con margen de sobra, y
+     con esto el teclado completo cabe en una pantalla de 640, que es
+     el piso real del parque de telefonos. */
+  min-height: 56px;
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  background: var(--blanco);
+  color: var(--tinta);
+  cursor: pointer;
+}
+.tecla:active { background: var(--azul-suave); }
+.tecla:focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+.tecla.chica { font-size: 13.5px; letter-spacing: .05em; color: var(--azul); }
+
+/* ------------------------------------------------------- avisos ---- */
+
+.aviso {
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  background: var(--naranja-suave);
+  color: var(--naranja-texto);
+  border-left: 4px solid var(--naranja);
+}
+
+.pie-caja {
+  display: grid; gap: 2px; margin-top: 14px;
+  text-align: center; color: var(--tinta2); font-size: 13px;
+}
+
+.cargando {
+  display: inline-block; width: 26px; height: 26px;
+  border: 3px solid var(--azul-claro); border-top-color: var(--azul);
+  border-radius: 50%;
+  animation: girar .8s linear infinite;
+}
+@keyframes girar { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .cargando { animation-duration: 2.4s; }
+  * { transition: none !important; }
+}
+
+/* Texto que solo leen los lectores de pantalla. Los puntos del NIP y
+   los dígitos sueltos se ven, pero no se dictan bien; esto sí. */
+.oculto-visual {
+  position: absolute; width: 1px; height: 1px;
+  padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
