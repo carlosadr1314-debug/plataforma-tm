@@ -10,9 +10,16 @@ permissions:
   pages: write
   id-token: write
 
+# Un despliegue a la vez, y NUNCA se cancela el que va en camino.
+#
+# Con cancel-in-progress: true, dos subidas seguidas cortaban el
+# despliegue a media sincronizacion, y el siguiente se quedaba colgado
+# del lado de GitHub. La plantilla oficial de Pages lo trae en false
+# justo por eso: lo que se cancela es lo que espera en la fila, no lo
+# que ya esta publicandose.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   compilar:
@@ -81,3 +88,11 @@ jobs:
     steps:
       - id: despliegue
         uses: actions/deploy-pages@v4
+        with:
+          # Pages se ha quedado sincronizando mas de sus 10 minutos de
+          # fabrica. Veinte le dan margen sin dejar el trabajo colgado
+          # media hora.
+          timeout: 1200000
+          # Y que un tropiezo suelto al preguntar el estado no tire el
+          # despliegue entero: de fabrica se rinde al primero.
+          error_count: 10
