@@ -23,7 +23,8 @@ export type Punto = {
   velocidad_kmh: number | null
   rumbo: number | null
   bateria: number | null
-  ubicacion_simulada: boolean
+  /** null = no se pudo saber; ver la migracion 024. */
+  ubicacion_simulada: boolean | null
   capturada_en: string
 }
 

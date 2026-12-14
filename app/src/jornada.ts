@@ -152,7 +152,10 @@ export function useJornada() {
       bateria: null,
       // Android avisa cuando la ubicacion viene de una aplicacion que
       // la simula. Se guarda tal cual: la oficina decide que hacer.
-      ubicacion_simulada: pos.mocked === true,
+      //
+      // En el navegador no existe ese aviso, y mandar false seria
+      // AFIRMAR que se comprobo. Va nulo, que es "no se pudo saber".
+      ubicacion_simulada: pos.mocked ?? null,
       capturada_en: new Date(pos.timestamp).toISOString(),
     }
 

@@ -41,6 +41,6 @@ export default defineConfig({
   },
   build: {
     outDir: aqui('./dist'), emptyOutDir: true,
-    rollupOptions: { input: [aqui('./index.html'), aqui('./foto.html'), aqui('./llegada.html'), aqui('./ruta.html')] },
+    rollupOptions: { input: [aqui('./index.html'), aqui('./foto.html'), aqui('./llegada.html'), aqui('./ruta.html'), aqui('./vigilante.html')] },
   },
 })

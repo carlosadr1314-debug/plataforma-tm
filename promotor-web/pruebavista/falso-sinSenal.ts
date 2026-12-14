@@ -60,6 +60,17 @@ export async function apuntar(id: string, campos: Record<string, unknown>) {
   return cola
 }
 export async function pendientes() { return cola }
+
+// Con ?rechaza=1 el servidor de mentiras dice que no: sirve para ver
+// el aviso de "el servidor no aceptó" sin romper nada de verdad.
+const rechazaTodo =
+  typeof location !== 'undefined' && location.search.includes('rechaza=1')
+export async function rechazados() {
+  if (!rechazaTodo) return {}
+  const r: Record<string, { campos: Record<string, unknown> }> = {}
+  for (const [k, v] of Object.entries(cola)) r[k] = { campos: v }
+  return r
+}
 // Con ?sincroniza=1 la cola SI se vacia, como cuando hay señal. Es el
 // caso que rompia la pantalla: al vaciarse, repintar la ruta cruda
 // —la de antes de sincronizar— borraba lo que el promotor acababa de

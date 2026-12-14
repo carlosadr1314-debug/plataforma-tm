@@ -58,6 +58,10 @@ const hayGps = () => typeof navigator !== 'undefined' && !!navigator.geolocation
 // en WebKit no hay a quien preguntarle. Pasados dos minutos se vuelve
 // a intentar, que o funciona —y el aviso se va solo— o lo vuelven a
 // negar y el aviso reaparece.
+// Ni aunque se mueva muy rapido: dos puntos mas juntos que esto no
+// agregan nada al recorrido y si llenan la cola.
+const SEPARACION_MINIMA_MS = 5_000
+
 const OLVIDAR_NEGATIVA_MS = 2 * 60_000
 let negadoEn = 0
 const estaNegado = () => negadoEn > 0 && Date.now() - negadoEn < OLVIDAR_NEGATIVA_MS
@@ -187,11 +191,26 @@ export async function watchPositionAsync(
       // Llego posicion: cualquier negativa anterior quedo atras.
       negadoEn = 0
 
-      if (o.timeInterval && ahora - ultimoEn < o.timeInterval) return
+      // El filtro: O paso el tiempo, O se movio lo suficiente.
+      //
+      // Antes pedia las DOS cosas, y eso dejaba sin rastro justo al
+      // promotor que esta haciendo su trabajo: parado frente a un
+      // anaquel no se mueve cuarenta metros, asi que despues del
+      // primer punto no salia ninguno mas y en la oficina aparecia
+      // como sin señal. Lo reporto en campo.
+      //
+      // Asi funciona la version nativa: el tiempo marca el minimo
+      // —un punto por minuto aunque no se mueva— y la distancia
+      // adelanta puntos cuando va caminando.
+      const transcurrido = ahora - ultimoEn
+      const porTiempo = !o.timeInterval || transcurrido >= o.timeInterval
+      const porDistancia = !!o.distanceInterval && !!ultima
+        && metros(ultima, p) >= o.distanceInterval
 
-      if (o.distanceInterval && ultima) {
-        if (metros(ultima, p) < o.distanceInterval) return
-      }
+      // Un piso para no inundar la cola cuando el GPS reporta cada
+      // segundo y el promotor va en coche.
+      if (transcurrido < SEPARACION_MINIMA_MS) return
+      if (!porTiempo && !porDistancia) return
 
       ultimoEn = ahora
       ultima = p

@@ -4,7 +4,7 @@ import { useJornada } from './compartido/jornada'
 import { fechaLocal } from './compartido/horario'
 import {
   guardarRuta, rutaGuardada, sincronizar, nombreGuardado, guardarNombre,
-  pendientes,
+  pendientes, rechazados,
 } from './compartido/sinSenal'
 import BarraJornada from './BarraJornada'
 import Dialogo from './Dialogo'
@@ -44,6 +44,7 @@ export default function Itinerario() {
   const [tocada, setTocada] = useState<Parada | null>(null)
   const [refrescando, setRefrescando] = useState(false)
   const [sinEnviar, setSinEnviar] = useState(0)
+  const [rechazadas, setRechazadas] = useState(0)
 
   const dia = useJornada()
   const nueva = useActualizacion()
@@ -73,11 +74,18 @@ export default function Itinerario() {
 
   const pintar = useCallback(async (ruta: Parada[]) => {
     const pend = await pendientes()
+    // Lo apartado se pinta igual que lo pendiente: el promotor lo
+    // capturo y sigue en su telefono, aunque el servidor lo haya
+    // rechazado. Lo que cambia es el aviso.
+    const malas = await rechazados()
     setSinEnviar(Object.keys(pend).length)
+    setRechazadas(Object.keys(malas).length)
 
     // Lo que sigue en la cola manda sobre lo recordado: es mas nuevo.
     const mezcla: Record<string, Record<string, unknown>> = {
-      ...hecho.current, ...pend,
+      ...hecho.current,
+      ...Object.fromEntries(Object.entries(malas).map(([k, r]) => [k, r.campos])),
+      ...pend,
     }
 
     setParadas(ruta.map(p => {
@@ -263,6 +271,20 @@ export default function Itinerario() {
           {sinEnviar === 1
             ? 'Tienes 1 visita sin enviar; sale sola en cuanto haya señal.'
             : `Tienes ${sinEnviar} visitas sin enviar; salen solas en cuanto haya señal.`}
+        </div>
+      )}
+
+      {/* Esto no es falta de señal: es que el servidor no las acepto.
+          Lo capturado SIGUE en el telefono, no se perdio, pero no va a
+          entrar solo. Se dice con todas sus letras en vez de dejar al
+          promotor creyendo que ya salio. */}
+      {rechazadas > 0 && (
+        <div className="aviso" role="alert">
+          {rechazadas === 1
+            ? 'Hay 1 visita que el servidor no aceptó. '
+            : `Hay ${rechazadas} visitas que el servidor no aceptó. `}
+          Lo que capturaste sigue guardado en este teléfono, pero no va a
+          subir solo: avísale a tu supervisor.
         </div>
       )}
 

@@ -39,9 +39,46 @@ const LLAVE_RESPUESTAS = 'tm.respuestas.pendientes'
 const LLAVE_RESP_ESTADO = 'tm.respuestas.estado'
 const LLAVE_FORMULARIOS = 'tm.formularios'
 const LLAVE_NOMBRE = 'tm.nombre'
+// Lo que el servidor NO acepto. Ver abajo por que no se tira.
+const LLAVE_RECHAZOS = 'tm.visitas.rechazadas'
 
 export type CamposVisita = Record<string, unknown>
 export type Pendientes = Record<string, CamposVisita>
+
+/**
+ * Una visita que el servidor rechazo por algo que no es falta de red.
+ *
+ * POR QUE SE GUARDA EN VEZ DE TIRARSE
+ *
+ * Antes, ante un error que no fuera de red, esto borraba el apunte y
+ * sus respuestas y seguia adelante. El razonamiento era que
+ * reintentar algo que el servidor va a rechazar siempre no lleva a
+ * ningun lado, y eso es cierto. Lo que estaba mal era la conclusion.
+ *
+ * Paso de verdad: una columna obligatoria en la base, un valor nulo
+ * mandado desde el navegador, y cada llegada que registraba el
+ * promotor se tiraba a la basura con todo y formulario. En la oficina
+ * la visita aparecia sin registro, en el telefono no quedaba rastro, y
+ * nada —ni una linea, ni un aviso— decia que se habia perdido algo. El
+ * promotor habria terminado su dia convencido de que todo salio.
+ *
+ * Un error permanente es un defecto nuestro, no del promotor. Lo que
+ * el capturo se queda en el telefono hasta que alguien lo arregle, y
+ * la pantalla lo dice. Se deja de reintentar para no castigar al
+ * servidor, pero no se borra.
+ */
+export type Rechazo = {
+  campos: CamposVisita
+  respuestas: Record<string, RespuestaLocal> | null
+  error: string
+  intentos: number
+  cuando: string
+}
+export type Rechazos = Record<string, Rechazo>
+
+// Cuantas veces se vuelve a intentar antes de dejarlo quieto. Mas de
+// esto es insistir con algo que no va a cambiar solo.
+const TOPE_INTENTOS = 5
 
 /** Lo capturado de un formulario: pregunta -> tipo y valor. */
 export type RespuestaLocal = { tipo: Pregunta['tipo']; valor: Valor }
@@ -87,6 +124,15 @@ export async function rutaGuardada(fecha: string) {
 // ---------------------------------------------------------------------
 // Los cambios que no han salido
 // ---------------------------------------------------------------------
+
+/**
+ * Lo que el servidor rechazo y sigue guardado en el telefono. La ruta
+ * lo enseña: que algo no se pueda entregar es una cosa, y que nadie se
+ * entere es otra muy distinta.
+ */
+export function rechazados(): Promise<Rechazos> {
+  return enFila(() => leerJson<Rechazos>(LLAVE_RECHAZOS, {}))
+}
 
 export function pendientes(): Promise<Pendientes> {
   return enFila(() => leerJson<Pendientes>(LLAVE_PENDIENTES, {}))
@@ -263,9 +309,18 @@ export function sincronizar(): Promise<number> {
   const faltan = enFila(async () => {
     const visitas = await leerJson<Pendientes>(LLAVE_PENDIENTES, {})
     const respuestas = await leerJson<RespuestasPorVisita>(LLAVE_RESPUESTAS, {})
+    const rechazos = await leerJson<Rechazos>(LLAVE_RECHAZOS, {})
+
+    // Lo apartado se vuelve a intentar, pero no para siempre: puede
+    // que el defecto ya se haya corregido del lado del servidor.
+    for (const [k, r] of Object.entries(rechazos)) {
+      if (r.intentos >= TOPE_INTENTOS) continue
+      if (!visitas[k]) visitas[k] = r.campos
+      if (r.respuestas && !respuestas[k]) respuestas[k] = r.respuestas
+    }
 
     const itinerarios = [...new Set([...Object.keys(visitas), ...Object.keys(respuestas)])]
-    if (itinerarios.length === 0) return 0
+    if (itinerarios.length === 0) return Object.keys(rechazos).length
 
     for (const k of itinerarios) {
       // 1. La visita primero: las respuestas cuelgan de ella y sin
@@ -277,10 +332,32 @@ export function sincronizar(): Promise<number> {
           .upsert({ ...visitas[k], sincronizada_en: new Date().toISOString() },
                   { onConflict: 'itinerario_id' })
           .select('id').single()
+
+        // Sin red: se queda todo como esta y se reintenta despues.
         if (error && esDeRed(error)) break
-        if (error) { delete visitas[k]; delete respuestas[k]; continue }
+
+        if (error) {
+          // El servidor dijo que no por algo que no va a cambiar solo.
+          // NO se borra: se aparta, con el mensaje tal cual lo mando el
+          // servidor, para que la pantalla pueda decirlo y para que
+          // quien lo arregle sepa que fue. Ver el comentario de Rechazo.
+          const yaRechazado = rechazos[k]
+          rechazos[k] = {
+            campos: visitas[k],
+            respuestas: respuestas[k] ?? yaRechazado?.respuestas ?? null,
+            error: error.message ?? 'el servidor no lo aceptó',
+            intentos: (yaRechazado?.intentos ?? 0) + 1,
+            cuando: new Date().toISOString(),
+          }
+          delete visitas[k]
+          delete respuestas[k]
+          continue
+        }
+
         visitaId = data?.id ?? null
         delete visitas[k]
+        // Entro bien: si venia de un rechazo viejo, ya quedo saldado.
+        delete rechazos[k]
       }
 
       if (!respuestas[k]) continue
@@ -304,14 +381,35 @@ export function sincronizar(): Promise<number> {
 
       const { error } = await supabase.from('respuesta')
         .upsert(filas, { onConflict: 'visita_id,pregunta_id' })
+
       if (error && esDeRed(error)) break
+
+      if (error) {
+        // Mismo criterio que con la visita: un formulario que el
+        // servidor rechaza es media jornada de captura. Se aparta, no
+        // se tira.
+        const yaRechazado = rechazos[k]
+        rechazos[k] = {
+          campos: yaRechazado?.campos ?? visitas[k] ?? {},
+          respuestas: respuestas[k],
+          error: error.message ?? 'el servidor no aceptó las respuestas',
+          intentos: (yaRechazado?.intentos ?? 0) + 1,
+          cuando: new Date().toISOString(),
+        }
+        delete respuestas[k]
+        continue
+      }
+
       delete respuestas[k]
+      if (rechazos[k] && !visitas[k]) delete rechazos[k]
     }
 
     await guardarJson(LLAVE_PENDIENTES, visitas)
     await guardarJson(LLAVE_RESPUESTAS, respuestas)
+    await guardarJson(LLAVE_RECHAZOS, rechazos)
 
     return Object.keys(visitas).length + Object.keys(respuestas).length
+         + Object.keys(rechazos).length
   })
   // Las fotos van DESPUES y fuera del candado, por dos razones. Una:
   // la ruta dentro del bucket lleva el id de la visita, asi que la

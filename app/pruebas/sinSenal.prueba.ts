@@ -2,7 +2,8 @@
 // No necesita instalar nada: Node 22 ejecuta TypeScript por si mismo.
 
 import { apuntar, pendientes, sincronizar, guardarRuta, rutaGuardada,
-         apuntarRespuestas, respuestasGuardadas, olvidarRespuestas } from '../src/sinSenal.ts'
+         apuntarRespuestas, respuestasGuardadas, olvidarRespuestas,
+         rechazados } from '../src/sinSenal.ts'
 import { estado } from './dobles/supabase.mjs'
 
 let ok = 0, mal = 0
@@ -38,11 +39,36 @@ function afirmar(que: string, cierto: boolean) {
   p = await pendientes()
   afirmar('la lista quedo vacia', Object.keys(p).length === 0)
 
-  console.log('--- un error que no es de red no se reintenta para siempre ---')
-  await apuntar('it-3', { estado: 'en_curso' })
-  estado.falla = { message: 'new row violates row-level security policy' }
+  console.log('--- lo que el servidor rechaza se aparta, NO se tira ---')
+  // Esta prueba antes afirmaba que un error permanente "se suelta".
+  // Se soltaba de verdad: borraba el apunte y las respuestas. Un
+  // desajuste de esquema se convirtio en perder la llegada y el
+  // formulario de un promotor sin que nada avisara. Lo que importa
+  // son las DOS cosas: que la cola no se atore, y que lo capturado
+  // siga existiendo.
+  await apuntar('it-3', { estado: 'en_curso', check_in: 'T9' })
+  await apuntarRespuestas('it-3', { 'q-1': { tipo: 'texto', valor: 'Okey' } })
+  estado.falla = { message: 'null value in column "ubicacion_simulada" violates not-null constraint' }
   quedan = await sincronizar()
-  afirmar('se suelta en vez de atorar la cola', quedan === 0)
+
+  let apartadas = await rechazados()
+  afirmar('la cola de pendientes no se atora',
+          Object.keys(await pendientes()).length === 0)
+  afirmar('pero la visita NO se perdio', !!apartadas['it-3'])
+  afirmar('con lo que el promotor capturo', apartadas['it-3'].campos.check_in === 'T9')
+  afirmar('y lo que respondio', !!apartadas['it-3'].respuestas?.['q-1'])
+  afirmar('guardando lo que dijo el servidor',
+          apartadas['it-3'].error.includes('ubicacion_simulada'))
+  afirmar('y se cuenta como algo que falta por entregar', quedan === 1)
+
+  console.log('--- y si el defecto se corrige, entra sola ---')
+  estado.falla = null
+  quedan = await sincronizar()
+  apartadas = await rechazados()
+  afirmar('ya no queda nada apartado', Object.keys(apartadas).length === 0)
+  afirmar('ni pendiente', quedan === 0)
+  afirmar('y la visita si llego',
+          estado.enviados.some((v: { check_in?: string }) => v.check_in === 'T9'))
 
   console.log('--- las respuestas del formulario ---')
   estado.falla = null

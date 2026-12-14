@@ -117,7 +117,8 @@ begin
     ('eeee3333-0000-0000-0000-00000000000b',
      'eeee1111-0000-0000-0000-00000000002b',
      'eeee0000-0000-0000-0000-0000000000b4',
-     'eeee2222-0000-0000-0000-00000000000b', current_date);
+     'eeee2222-0000-0000-0000-00000000000b',
+     (now() at time zone 'America/Mexico_City')::date);
 
   insert into visita (itinerario_id, estado, check_in) values
     ('eeee3333-0000-0000-0000-00000000000b', 'completada', now());
@@ -129,7 +130,8 @@ begin
     ('eeee3333-0000-0000-0000-00000000000d',
      'eeee1111-0000-0000-0000-00000000000b',
      'eeee0000-0000-0000-0000-0000000000b5',
-     'eeee2222-0000-0000-0000-00000000000b', current_date);
+     'eeee2222-0000-0000-0000-00000000000b',
+     (now() at time zone 'America/Mexico_City')::date);
 
   insert into visita (itinerario_id, estado, check_in) values
     ('eeee3333-0000-0000-0000-00000000000d', 'completada', now());
@@ -252,7 +254,12 @@ begin
   insert into horario_promotor (organizacion_id, usuario_id, dia_semana,
                                 entrada, salida, minutos_comida)
   values (v_bimbo, 'eeee0000-0000-0000-0000-0000000000b4',
-          extract(dow from current_date)::smallint, '09:00', '18:00', 45);
+          -- El dia LOCAL, no el de UTC. mi_horario() usa la zona de
+          -- Mexico, asi que preguntarle por el dia de UTC hacia que
+          -- esta prueba fallara cada noche despues de las seis: se
+          -- guardaba el horario del lunes y se pedia el del domingo.
+          extract(dow from (now() at time zone 'America/Mexico_City')::date)::smallint,
+          '09:00', '18:00', 45);
   perform pg_temp.afirmar('El admin configura el horario del promotor', true);
 
   reset role;
@@ -268,7 +275,7 @@ begin
 
   select count(*) into n from mi_horario();
   perform pg_temp.afirmar('mi_horario() le da el de hoy', n = 1);
-  select count(*) into n from mi_horario(current_date + 0);
+  select count(*) into n from mi_horario((now() at time zone 'America/Mexico_City')::date);
   perform pg_temp.afirmar('y los minutos de comida vienen con el',
     (select minutos_comida from mi_horario()) = 45);
 
