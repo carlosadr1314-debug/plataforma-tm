@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './compartido/supabase'
 import { useJornada } from './compartido/jornada'
 import { fechaLocal } from './compartido/horario'
@@ -63,13 +63,37 @@ export default function Itinerario() {
   // Lo que manda en SU pantalla es lo que el hizo. El servidor se
   // entera despues.
   // -------------------------------------------------------------------
+  // Lo que el promotor hizo, recordado hasta que el servidor lo
+  // confirme. Hace falta por una ventana chica pero real: entre que
+  // la cola se vacia —porque ya sincronizo— y que una consulta
+  // lanzada ANTES de eso contesta con la visita todavia sin empezar,
+  // la pantalla se queda sin ninguna de las dos fuentes y le borraria
+  // su trabajo. Esto lo sostiene hasta que el servidor dice lo mismo.
+  const hecho = useRef<Record<string, Record<string, unknown>>>({})
+
   const pintar = useCallback(async (ruta: Parada[]) => {
     const pend = await pendientes()
     setSinEnviar(Object.keys(pend).length)
+
+    // Lo que sigue en la cola manda sobre lo recordado: es mas nuevo.
+    const mezcla: Record<string, Record<string, unknown>> = {
+      ...hecho.current, ...pend,
+    }
+
     setParadas(ruta.map(p => {
-      const extra = pend[p.id]
+      const extra = mezcla[p.id]
       if (!extra) return p
-      return { ...p, visita: { ...(unaVisita(p.visita) ?? {}), ...extra } }
+
+      // Si el servidor ya trae el mismo estado, se acabo la espera y
+      // se suelta el recuerdo: de ahi en adelante manda el servidor.
+      const deAlla = unaVisita(p.visita)
+      if (deAlla?.estado && deAlla.estado === extra.estado) {
+        delete hecho.current[p.id]
+        return p
+      }
+
+      hecho.current[p.id] = extra
+      return { ...p, visita: { ...(deAlla ?? {}), ...extra } }
     }))
   }, [])
 
@@ -124,9 +148,15 @@ export default function Itinerario() {
     await pintar(data as unknown as Parada[])
     setError('')
     setCargando(false)
-    // Al terminar de sincronizar se vuelve a pintar: lo que ya salio
-    // deja de contar como pendiente y el aviso baja solo.
-    sincronizar().then(() => pintar(data as unknown as Parada[])).catch(() => {})
+    // Al terminar de sincronizar solo se RECUENTA lo pendiente. No se
+    // vuelve a pintar sobre `data`: esa es la ruta tal como estaba
+    // ANTES de sincronizar, con la visita sin empezar, y repintarla
+    // con la cola ya vacia borraria de la pantalla lo que el promotor
+    // acaba de hacer —volviendo justo al circulo que esto arregla—.
+    // Lo que ya se ve es correcto; lo unico que cambio es que ya salio.
+    sincronizar()
+      .then(async () => { setSinEnviar(Object.keys(await pendientes()).length) })
+      .catch(() => {})
   }, [pintar])
 
   useEffect(() => { cargar() }, [cargar])
@@ -184,9 +214,13 @@ export default function Itinerario() {
     return (
       <Visita parada={viva}
               onCerrar={() => setTocada(null)}
-              onCambio={volver => {
-                // Al cambiar de estado se relee la ruta: la tarjeta de
-                // la parada tiene que reflejarlo cuando regrese.
+              onCambio={(volver, apuntes) => {
+                // Lo que acaba de hacer se recuerda de inmediato, antes
+                // de releer nada: asi no hay forma de que una
+                // sincronizacion rapida lo borre de la pantalla.
+                hecho.current = { ...hecho.current, ...apuntes }
+                // Y se relee la ruta: la tarjeta de la parada tiene que
+                // reflejarlo cuando regrese.
                 void cargar()
                 if (volver) setTocada(null)
               }} />

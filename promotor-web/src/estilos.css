@@ -692,6 +692,20 @@ h1, h2, h3, p { margin: 0; }
 .etiqueta-camara {
   display: grid; place-items: center;
   cursor: pointer;
+  position: relative;
+}
+/* El campo de archivo cubre el botón entero, invisible. Así el dedo
+   toca EL CAMPO y no la etiqueta: no depende de que el navegador
+   reenvíe el toque de una a otro, que es donde Safari se pone
+   quisquilloso. Es el mismo motivo por el que no se abre desde
+   código. */
+.etiqueta-camara input[type="file"] {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  opacity: 0; cursor: pointer;
+  /* Safari le pone un tamaño mínimo propio al control; sin esto no
+     siempre cubre todo el botón. */
+  font-size: 0;
 }
 .etiqueta-camara.ocupado { opacity: .45; cursor: default; }
 /* El foco del teclado se ve en la etiqueta, porque el campo de adentro
@@ -704,4 +718,9 @@ h1, h2, h3, p { margin: 0; }
   position: absolute; width: 1px; height: 1px;
   margin: -1px; padding: 0; border: 0;
   clip-path: inset(50%); overflow: hidden; white-space: nowrap;
+}
+/* Dentro de un botón de cámara manda la regla de arriba: ahí el campo
+   tiene que ser tocable, no estar recortado a un píxel. */
+.etiqueta-camara input.oculto-visualmente {
+  clip-path: none; margin: 0; overflow: visible;
 }

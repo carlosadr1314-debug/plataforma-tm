@@ -82,8 +82,13 @@ type Posicion = { coords: { latitude: number; longitude: number; accuracy: numbe
 export default function Visita({ parada, onCerrar, onCambio }: {
   parada: Parada
   onCerrar: () => void
-  /** volver: si al terminar hay que regresar a la ruta o quedarse aqui. */
-  onCambio: (volver: boolean) => void
+  /**
+   * volver: si al terminar hay que regresar a la ruta o quedarse aqui.
+   * apuntes: la cola completa tal como quedo. La ruta la necesita para
+   * recordar lo que el promotor acaba de hacer ANTES de que algo
+   * pueda sincronizarla y vaciarla.
+   */
+  onCambio: (volver: boolean, apuntes: Record<string, Record<string, unknown>>) => void
 }) {
   const visita = unaVisita(parada.visita)
   const estado: string = visita?.estado ?? 'programada'
@@ -284,10 +289,15 @@ export default function Visita({ parada, onCerrar, onCambio }: {
   // girar adentro de una tienda sin señal, con el gerente esperandolo.
   async function guardar(campos: Record<string, unknown>, volver = false) {
     setTrabajando(true)
-    await apuntar(parada.id, campos)
-    sincronizar().catch(() => {})   // sin esperar: si hay red, sale sola
+    // La cola que devuelve apuntar se le entrega a la ruta ANTES de
+    // sincronizar. Si se dejara para despues, una sincronizacion
+    // rapida podria vaciarla primero y la ruta no se enteraria nunca
+    // de lo que el promotor hizo.
+    const cola = await apuntar(parada.id, campos) as
+      Record<string, Record<string, unknown>>
     setTrabajando(false)
-    onCambio(volver)
+    onCambio(volver, cola)
+    sincronizar().catch(() => {})   // sin esperar: si hay red, sale sola
   }
 
   async function terminar() {

@@ -6,6 +6,16 @@
 
 export const faltanLlaves = false
 
+// El servidor de mentiras aprende: cuando la cola sincroniza, le
+// aplica los apuntes a su ruta, igual que el de verdad. Sin eso la
+// prueba estaria fingiendo un servidor que olvida, que no existe.
+export function elServidorSeEntera(apuntes: Record<string, Record<string, unknown>>) {
+  for (const p of RUTA) {
+    const a = apuntes[p.id]
+    if (a) (p as { visita: unknown }).visita = [{ ...(Array.isArray(p.visita) ? p.visita[0] : {}), ...a }]
+  }
+}
+
 const RUTA = [{
   id: 'i1', hora_estimada: '13:45', cliente_id: 'c1',
   pdv: {

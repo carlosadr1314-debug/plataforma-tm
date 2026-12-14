@@ -60,7 +60,27 @@ export async function apuntar(id: string, campos: Record<string, unknown>) {
   return cola
 }
 export async function pendientes() { return cola }
-export async function sincronizar() { return 0 }
+// Con ?sincroniza=1 la cola SI se vacia, como cuando hay señal. Es el
+// caso que rompia la pantalla: al vaciarse, repintar la ruta cruda
+// —la de antes de sincronizar— borraba lo que el promotor acababa de
+// hacer y lo regresaba a REGISTRAR LLEGADA.
+const vaciaAlSincronizar =
+  typeof location !== 'undefined' && location.search.includes('sincroniza=1')
+
+export async function sincronizar() {
+  if (!vaciaAlSincronizar) return 0
+  // Con ?servidorSordo=1 la cola se vacia pero el servidor NO se
+  // entera. Es imposible en la vida real, y justo por eso sirve: deja
+  // la ventana abierta de par en par y comprueba que la pantalla
+  // sostiene lo que el promotor hizo.
+  const sordo = location.search.includes('servidorSordo=1')
+  if (!sordo) {
+    const { elServidorSeEntera } = await import('./falso-supabase')
+    elServidorSeEntera(cola)
+  }
+  for (const k of Object.keys(cola)) delete cola[k]
+  return 0
+}
 export async function guardarRuta() { /* nada */ }
 export async function rutaGuardada() { return null }
 export async function nombreGuardado() { return null }
