@@ -170,10 +170,17 @@ export default function Visitas() {
       else if (esMapaSku(r.valor_opcion)) idsSku.push(...Object.keys(r.valor_opcion))
     })
     if (idsSku.length) {
-      const { data: ps } = await supabase.from('producto')
-        .select('id,nombre').in('id', idsSku)
+      // De la tabla sku, no de producto. El catalogo tiene tres
+      // niveles —producto, subproducto, sku— y lo que el promotor
+      // contesta va con el id del SKU, que es lo que ve en el
+      // anaquel. Buscarlo en producto no encontraba NINGUNO, asi que
+      // cada renglon salia como "Producto dado de baja" aunque el
+      // promotor hubiera capturado todo bien. El numero si estaba
+      // guardado; lo que fallaba era el nombre de al lado.
+      const { data: ps } = await supabase.from('sku')
+        .select('id,codigo,nombre').in('id', idsSku)
       const mapa: Record<string, string> = {}
-      ;(ps ?? []).forEach(x => { mapa[x.id] = x.nombre })
+      ;(ps ?? []).forEach(x => { mapa[x.id] = `${x.codigo} · ${x.nombre}` })
       setSkus(mapa)
     }
     if (ids.length) {

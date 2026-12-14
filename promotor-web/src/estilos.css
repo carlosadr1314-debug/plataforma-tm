@@ -724,3 +724,5 @@ h1, h2, h3, p { margin: 0; }
 .etiqueta-camara input.oculto-visualmente {
   clip-path: none; margin: 0; overflow: visible;
 }
+
+.centrado-texto { text-align: center; }

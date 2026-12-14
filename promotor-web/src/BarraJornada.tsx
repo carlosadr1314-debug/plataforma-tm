@@ -5,6 +5,7 @@ import {
   type Horario,
 } from './compartido/horario'
 import { sincronizar } from './compartido/sinSenal'
+import { guardarFoto } from './compartido/fotos'
 import Dialogo from './Dialogo'
 
 // =====================================================================
@@ -37,6 +38,7 @@ export default function BarraJornada({ dia, primeraVisita }: {
 }) {
   const [horario, setHorario] = useState<Horario | null | undefined>(undefined)
   const [volviendo, setVolviendo] = useState(false)
+  const [errorFoto, setErrorFoto] = useState('')
 
   // Desde cuando se esta esperando el primer punto.
   const [desde] = useState(() => Date.now())
@@ -119,9 +121,31 @@ export default function BarraJornada({ dia, primeraVisita }: {
     else setErrorSol('No se pudo enviar. Revisa que tengas señal e inténtalo otra vez.')
   }, [motivo, enviando, pedirSalida])
 
-  async function volverDeComer() {
-    if (volviendo) return
+  /**
+   * Volver de comer pide foto, igual que en la aplicacion nativa.
+   *
+   * La foto es la constancia de que de verdad regreso a trabajar a la
+   * hora que dice el registro. Sin ella, "ya volvi" es un boton que
+   * cualquiera puede tocar desde su casa.
+   *
+   * Esta pantalla no manda abrir la camara desde codigo: el boton ES
+   * el campo de archivo. En iPhone, abrirla desde codigo solo funciona
+   * en el mismo instante del toque, y basta con esperar cualquier cosa
+   * para que Safari lo ignore en silencio. Ver guardarFoto en fotos.ts.
+   */
+  async function volverDeComer(archivo: File) {
+    if (volviendo || !jornada) return
     setVolviendo(true)
+
+    const r = await guardarFoto(archivo, {
+      tipo: 'regreso_comida', jornadaId: jornada.id,
+    })
+    if (!r.ok) {
+      setVolviendo(false)
+      setErrorFoto(r.error || 'No se pudo guardar la foto. Inténtalo otra vez.')
+      return
+    }
+
     await terminarComida()
     setVolviendo(false)
     sincronizar().catch(() => {})
@@ -221,10 +245,21 @@ export default function BarraJornada({ dia, primeraVisita }: {
       {abierta && enComida && (
         <>
           <Contador comida={comida!} />
-          <button type="button" className="btn" disabled={volviendo}
-                  onClick={volverDeComer}>
-            {volviendo ? 'REGISTRANDO…' : 'YA VOLVÍ DE COMER'}
-          </button>
+          <label className={'btn etiqueta-camara' + (volviendo ? ' ocupado' : '')}>
+            {volviendo ? 'REGISTRANDO…' : 'YA VOLVÍ: TOMAR FOTO'}
+            <input type="file" accept="image/*" capture="environment"
+                   className="oculto-visualmente" disabled={volviendo}
+                   onChange={e => {
+                     const a = e.target.files?.[0]
+                     e.target.value = ''
+                     if (a) void volverDeComer(a)
+                   }} />
+          </label>
+          {errorFoto !== ''
+            ? <p className="aviso-texto" role="alert">{errorFoto}</p>
+            : <p className="ayuda centrado-texto">
+                La foto es la constancia de que volviste a trabajar.
+              </p>}
         </>
       )}
 
