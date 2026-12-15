@@ -78,6 +78,12 @@ export type Rechazos = Record<string, Rechazo>
 
 // Cuantas veces se vuelve a intentar antes de dejarlo quieto. Mas de
 // esto es insistir con algo que no va a cambiar solo.
+//
+// Ojo con lo rapido que se gasta: la pantalla sincroniza en cada
+// guardado, asi que cinco intentos pueden irse en un minuto. Por eso
+// existe reintentarRechazados(): cuando el defecto SI se corrige del
+// lado del servidor, hay que poder volver a tocar la puerta sin
+// esperar a que el promotor capture de nuevo lo que ya capturo.
 const TOPE_INTENTOS = 5
 
 /** Lo capturado de un formulario: pregunta -> tipo y valor. */
@@ -132,6 +138,28 @@ export async function rutaGuardada(fecha: string) {
  */
 export function rechazados(): Promise<Rechazos> {
   return enFila(() => leerJson<Rechazos>(LLAVE_RECHAZOS, {}))
+}
+
+/**
+ * Vuelve a poner en cero los intentos de lo apartado, para que la
+ * proxima sincronizacion lo intente de nuevo.
+ *
+ * Se usa despues de corregir el defecto del servidor. Lo apartado
+ * deja de reintentarse al quinto intento —y cinco se gastan en un
+ * minuto— asi que sin esto una captura de hace dos dias se quedaria
+ * en el telefono para siempre aunque la base ya la acepte.
+ *
+ * Devuelve cuantas quedaron listas para reintentar.
+ */
+export function reintentarRechazados(): Promise<number> {
+  return enFila(async () => {
+    const rechazos = await leerJson<Rechazos>(LLAVE_RECHAZOS, {})
+    const llaves = Object.keys(rechazos)
+    if (llaves.length === 0) return 0
+    for (const k of llaves) rechazos[k] = { ...rechazos[k], intentos: 0 }
+    await guardarJson(LLAVE_RECHAZOS, rechazos)
+    return llaves.length
+  })
 }
 
 export function pendientes(): Promise<Pendientes> {
@@ -328,8 +356,25 @@ export function sincronizar(): Promise<number> {
       let visitaId: string | null = null
 
       if (visitas[k]) {
+        // El cierre se guarda para el final, despues de las respuestas.
+        // Si la visita llegara ya cerrada, el trigger
+        // bloquear_visita_cerrada() rechazaria todo lo que viene atras
+        // y se perderia la captura entera de una visita hecha sin
+        // señal: el promotor llena veinticinco preguntas, cierra, y a
+        // la oficina solo le llega el encabezado. La migracion 025
+        // tambien deja pasar la entrega tardia, pero el orden correcto
+        // es entregar primero y cerrar despues, y asi no se depende de
+        // una sola defensa.
+        const campos = { ...visitas[k] }
+        const cierre: CamposVisita | null =
+          respuestas[k] && campos.check_out != null
+            ? { itinerario_id: campos.itinerario_id,
+                estado: campos.estado, check_out: campos.check_out }
+            : null
+        if (cierre) { delete campos.estado; delete campos.check_out }
+
         const { data, error } = await supabase.from('visita')
-          .upsert({ ...visitas[k], sincronizada_en: new Date().toISOString() },
+          .upsert({ ...campos, sincronizada_en: new Date().toISOString() },
                   { onConflict: 'itinerario_id' })
           .select('id').single()
 
@@ -355,7 +400,11 @@ export function sincronizar(): Promise<number> {
         }
 
         visitaId = data?.id ?? null
-        delete visitas[k]
+        // Si falta cerrar, el apunte sigue pendiente con SOLO el
+        // cierre. Asi, si esta corrida no llega hasta el final, la
+        // siguiente lo termina en vez de dar la visita por entregada.
+        if (cierre) visitas[k] = cierre
+        else delete visitas[k]
         // Entro bien: si venia de un rechazo viejo, ya quedo saldado.
         delete rechazos[k]
       }
@@ -401,6 +450,31 @@ export function sincronizar(): Promise<number> {
       }
 
       delete respuestas[k]
+
+      // 3. Ya entregado lo de adentro, ahora si se cierra la visita.
+      if (visitas[k] && visitas[k].check_out != null) {
+        const { error: eCierre } = await supabase.from('visita')
+          .update({ ...visitas[k], sincronizada_en: new Date().toISOString() })
+          .eq('id', visitaId)
+
+        if (eCierre && esDeRed(eCierre)) break
+
+        if (eCierre) {
+          const yaRechazado = rechazos[k]
+          rechazos[k] = {
+            campos: visitas[k],
+            respuestas: yaRechazado?.respuestas ?? null,
+            error: eCierre.message ?? 'el servidor no aceptó el cierre',
+            intentos: (yaRechazado?.intentos ?? 0) + 1,
+            cuando: new Date().toISOString(),
+          }
+          delete visitas[k]
+          continue
+        }
+
+        delete visitas[k]
+      }
+
       if (rechazos[k] && !visitas[k]) delete rechazos[k]
     }
 

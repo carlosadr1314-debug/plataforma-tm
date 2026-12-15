@@ -10,6 +10,8 @@ export const estado = {
   subidas: [],           // { ruta, bytes } de lo que llego al bucket
   fallaSubida: null,     // para probar la cola cuando el bucket dice que no
   upserts: [],           // lo ultimo que llego por upsert, tal cual
+  cierres: [],           // updates a visita: el cierre va aparte
+  orden: [],             // la secuencia: 'visita', 'respuesta', 'cierre'
 }
 
 function resultado(fila) {
@@ -26,6 +28,7 @@ export const supabase = {
           select() { return { single: async () => {
             if (estado.falla) return { data: null, error: estado.falla }
             estado.enviados.push(...lista)
+            estado.orden.push('visita')
             const it = lista[0].itinerario_id
             const id = estado.visitaPorItinerario[it] ?? ('v-' + it)
             estado.visitaPorItinerario[it] = id
@@ -33,7 +36,10 @@ export const supabase = {
           } } },
           then(resolver) {
             if (estado.falla) return Promise.resolve({ error: estado.falla }).then(resolver)
-            if (tabla === 'respuesta') estado.respuestas.push(...lista)
+            if (tabla === 'respuesta') {
+              estado.respuestas.push(...lista)
+              estado.orden.push('respuesta')
+            }
             else if (tabla === 'alerta_radio') {
               // Upsert de verdad: la llave es itinerario + salio_en.
               for (const f of lista) {
@@ -48,6 +54,17 @@ export const supabase = {
           },
         }
         return hecho
+      },
+      update(filas) {
+        const fila = Array.isArray(filas) ? filas[0] : filas
+        return { eq(_col, valor) { return { then(resolver) {
+          if (estado.falla) return Promise.resolve({ error: estado.falla }).then(resolver)
+          if (tabla === 'visita') {
+            estado.cierres.push({ ...fila, id: valor })
+            estado.orden.push('cierre')
+          }
+          return Promise.resolve({ error: null }).then(resolver)
+        } } } }
       },
       insert(filas) {
         const lista = Array.isArray(filas) ? filas : [filas]
@@ -110,4 +127,6 @@ export function reiniciar() {
   estado.subidas = []
   estado.visitaPorItinerario = {}
   estado.upserts = []
+  estado.cierres = []
+  estado.orden = []
 }

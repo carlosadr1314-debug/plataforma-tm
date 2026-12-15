@@ -726,3 +726,8 @@ h1, h2, h3, p { margin: 0; }
 }
 
 .centrado-texto { text-align: center; }
+
+/* El boton vive dentro del aviso, en un renglon de texto. Va chico y
+   con su propio aire para que no se confunda con el cuerpo del aviso,
+   pero manteniendo los 44px de alto que necesita un dedo. */
+.aviso .reintentar{display:inline-block;margin-top:8px;min-height:44px;padding:0 16px}

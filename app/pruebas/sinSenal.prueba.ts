@@ -4,7 +4,7 @@
 import { apuntar, pendientes, sincronizar, guardarRuta, rutaGuardada,
          apuntarRespuestas, respuestasGuardadas, olvidarRespuestas,
          rechazados } from '../src/sinSenal.ts'
-import { estado } from './dobles/supabase.mjs'
+import { estado, reiniciar } from './dobles/supabase.mjs'
 
 let ok = 0, mal = 0
 function afirmar(que: string, cierto: boolean) {
@@ -111,6 +111,48 @@ function afirmar(que: string, cierto: boolean) {
   await olvidarRespuestas('it-9')
   afirmar('al cerrar la visita si se sueltan',
           Object.keys(await respuestasGuardadas('it-9')).length === 0)
+
+  console.log('--- la visita se cierra DESPUES de entregar lo de adentro ---')
+  // El caso real: el promotor trabaja sin señal, llena el formulario,
+  // cierra y se va. Si la visita llegara al servidor ya cerrada, el
+  // trigger bloquear_visita_cerrada() rechazaria las respuestas que
+  // vienen atras y de la visita entera solo quedaria el encabezado.
+  // Lo comprobado contra la base: "La visita ya fue cerrada; no
+  // admite cambios". Por eso el cierre va al final.
+  reiniciar()
+  await apuntar('it-20', { estado: 'en_curso', check_in: 'T20' })
+  await apuntarRespuestas('it-20', { 'q-9': { tipo: 'texto', valor: 'anaquel lleno' } })
+  await apuntar('it-20', { estado: 'completada', check_out: 'T21' })
+  quedan = await sincronizar()
+
+  afirmar('no queda nada pendiente', quedan === 0)
+  afirmar('el orden fue visita, respuesta y luego cierre',
+          estado.orden.join('>') === 'visita>respuesta>cierre')
+  afirmar('la visita NO llego cerrada',
+          estado.enviados.length === 1 && estado.enviados[0].check_out === undefined)
+  afirmar('pero si llego la llegada', estado.enviados[0].check_in === 'T20')
+  afirmar('la respuesta se entrego', estado.respuestas.length === 1)
+  afirmar('y el cierre llego al final', estado.cierres.length === 1 &&
+          estado.cierres[0].check_out === 'T21')
+  afirmar('con el estado final', estado.cierres[0].estado === 'completada')
+
+  console.log('--- si la respuesta no entra, la visita NO se da por cerrada ---')
+  // Si se cerrara igual, el reintento de manana chocaria contra una
+  // visita cerrada y la captura se quedaria afuera para siempre.
+  reiniciar()
+  await apuntar('it-21', { estado: 'en_curso', check_in: 'T22' })
+  await apuntarRespuestas('it-21', { 'q-9': { tipo: 'texto', valor: 'hay faltantes' } })
+  await apuntar('it-21', { estado: 'completada', check_out: 'T23' })
+  estado.falla = { message: 'Network request failed' }
+  await sincronizar()
+  afirmar('no se mando ningun cierre', estado.cierres.length === 0)
+
+  estado.falla = null
+  quedan = await sincronizar()
+  afirmar('al volver la red se entrega y se cierra', quedan === 0)
+  afirmar('el cierre si llego, completo', estado.cierres.length === 1 &&
+          estado.cierres[0].check_out === 'T23')
+  afirmar('y la respuesta tambien', estado.respuestas.length === 1)
 
   console.log('--- la ruta guardada es solo la de hoy ---')
   estado.falla = null

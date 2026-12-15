@@ -4,7 +4,7 @@ import { useJornada } from './compartido/jornada'
 import { fechaLocal } from './compartido/horario'
 import {
   guardarRuta, rutaGuardada, sincronizar, nombreGuardado, guardarNombre,
-  pendientes, rechazados,
+  pendientes, rechazados, reintentarRechazados,
 } from './compartido/sinSenal'
 import BarraJornada from './BarraJornada'
 import Dialogo from './Dialogo'
@@ -285,6 +285,14 @@ export default function Itinerario() {
             : `Hay ${rechazadas} visitas que el servidor no aceptó. `}
           Lo que capturaste sigue guardado en este teléfono, pero no va a
           subir solo: avísale a tu supervisor.
+          {' '}Si ya lo corrigieron, vuelve a intentarlo:
+          <button type="button" className="btn sec reintentar"
+                  onClick={async () => {
+                    await reintentarRechazados()
+                    await actualizar()
+                  }}>
+            REINTENTAR
+          </button>
         </div>
       )}
 
