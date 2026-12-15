@@ -12,7 +12,7 @@
 export type TipoPregunta =
   | 'texto' | 'numero' | 'booleano' | 'opcion_unica' | 'opcion_multiple'
   | 'fecha' | 'foto' | 'precio_sku' | 'existencia_sku'
-  | 'firma' | 'codigo_barras'
+  | 'firma' | 'codigo_barras' | 'venta'
 
 export type Operador =
   | 'igual' | 'distinto' | 'mayor' | 'menor' | 'contiene' | 'vacio' | 'no_vacio'
@@ -48,6 +48,42 @@ export type Valor =
   | Record<string, number | boolean>    // precio_sku / existencia_sku
 
 export type Respuestas = Record<string, Valor>
+
+/**
+ * Un renglon de un ticket: que SKU y cuantas piezas.
+ *
+ * El precio es opcional porque no todos los clientes lo piden —el
+ * control de Cuervo no lleva precios, solo botellas— y cuando se pide
+ * se prellena con el sugerido del catalogo y el promotor lo corrige.
+ */
+export type RenglonVenta = {
+  sku_id: string
+  cantidad: number
+  precio_unitario?: number | null
+}
+
+/**
+ * Un ticket capturado en el telefono.
+ *
+ * El objeto es el TICKET, no la venta suelta: un cliente que se lleva
+ * dos botellas genera un papel, no dos. Si cada producto pidiera su
+ * foto, el promotor fotografiaria el mismo ticket dos veces y nadie
+ * podria distinguir dos ventas de una capturada dos veces.
+ *
+ * id_local lo genera el telefono para que un reintento no duplique el
+ * ticket, igual que visita.id_local. Tambien es por donde la foto lo
+ * encuentra cuando sube, que es despues.
+ */
+export type TicketLocal = {
+  id_local: string
+  folio?: string | null
+  capturada_en: string
+  renglones: RenglonVenta[]
+}
+
+/** Cuantas piezas lleva un ticket, sumando sus renglones. */
+export const piezasDe = (t: TicketLocal) =>
+  t.renglones.reduce((suma, r) => suma + (Number(r.cantidad) || 0), 0)
 
 const vacio = (v: Valor | undefined) =>
   v === undefined || v === null || v === '' ||
@@ -103,7 +139,16 @@ export function seMuestra(p: Pregunta, respuestas: Respuestas): boolean {
 export function contestada(
   p: Pregunta, valor: Valor | undefined, skus: string[],
   fotos: Record<string, number> = {},
+  tickets = 0,
 ): boolean {
+  // Un dia sin ventas ES un dato, no un formulario a medias. Se
+  // contesta de dos maneras: capturando tickets, o diciendo
+  // expresamente que no hubo. Sin ese "no hubo" explicito,
+  // 'obligatoria' no podria significar nada en este tipo: no habria
+  // forma de distinguir un dia flojo de un promotor que no abrio la
+  // pantalla.
+  if (p.tipo === 'venta') return tickets > 0 || valor === false
+
   // Las fotos no viven en respuesta sino en evidencia, cada una su
   // propio renglon: una pregunta de foto puede llevar varias. Lo que
   // cuenta aqui es si ya hay al menos una, tomada o subida.
@@ -123,10 +168,11 @@ export function contestada(
 export function pendientes(
   preguntas: Pregunta[], respuestas: Respuestas, skus: string[],
   fotos: Record<string, number> = {},
+  tickets = 0,
 ): Pregunta[] {
   return preguntas.filter(p =>
     p.obligatoria && seMuestra(p, respuestas) &&
-    !contestada(p, respuestas[p.id], skus, fotos))
+    !contestada(p, respuestas[p.id], skus, fotos, tickets))
 }
 
 /** Lo que va a cada columna de la tabla respuesta, segun el tipo. */
@@ -155,6 +201,11 @@ export function filaDeRespuesta(p: Pregunta, valor: Valor) {
     case 'precio_sku':
     case 'existencia_sku':
       return { ...base, valor_opcion: valor }
+    case 'venta':
+      // Los tickets viven en sus propias tablas; aqui solo queda la
+      // marca de que la pregunta se contesto. false es "no hubo
+      // ventas" dicho a proposito, y nulo es que no se contesto.
+      return { ...base, valor_bool: valor == null ? null : valor === true }
     default:
       return { ...base, valor_texto: valor == null ? null : String(valor) }
   }

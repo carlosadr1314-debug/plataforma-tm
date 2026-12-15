@@ -731,3 +731,52 @@ h1, h2, h3, p { margin: 0; }
    con su propio aire para que no se confunda con el cuerpo del aviso,
    pero manteniendo los 44px de alto que necesita un dedo. */
 .aviso .reintentar{display:inline-block;margin-top:8px;min-height:44px;padding:0 16px}
+
+/* ---- ventas: tickets con su foto ---------------------------------- */
+
+.ventas { display: grid; gap: 10px; }
+
+.tickets { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+
+.ticket {
+  border: 1px solid var(--borde); border-radius: 10px;
+  padding: 10px 12px; display: grid; gap: 8px;
+}
+.ticket-tope { display: flex; align-items: center; gap: 10px; }
+.ticket-num { font-weight: 700; font-size: 14px; }
+.ticket-piezas { color: var(--tinta2); font-size: 13.5px; flex: 1; }
+
+/* 44px de lado: es un dedo, no un cursor. */
+.ticket-quitar {
+  flex: none; width: 44px; height: 44px;
+  border: 0; background: 0 0; cursor: pointer;
+  font-size: 26px; line-height: 1; color: var(--tinta2);
+}
+
+.ticket-renglones { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ticket-renglones li {
+  display: flex; justify-content: space-between; gap: 10px; font-size: 14px;
+}
+/* La cantidad no se parte: con un nombre largo, "× 2" terminaba con
+   el 2 en el renglon de abajo y se leia como otra cosa. */
+.ticket-renglones li span:last-child { white-space: nowrap; }
+.ticket-folio { margin: 0; font-size: 13px; color: var(--tinta2); }
+.ticket-foto-ok { margin: 0; font-size: 13px; color: var(--exito-texto); font-weight: 600; }
+.ticket-foto { min-height: 44px; }
+
+.ticket-nuevo {
+  border: 1.5px solid var(--azul); border-radius: 10px;
+  padding: 12px; display: grid; gap: 12px;
+}
+.ticket-nuevo-titulo {
+  margin: 0; font-size: 13px; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--tinta2);
+}
+.ticket-folio-campo { display: grid; gap: 5px; }
+.ticket-folio-campo span { font-size: 12px; color: var(--tinta2); font-weight: 600; }
+.ticket-acciones { display: flex; gap: 10px; }
+.ticket-acciones .btn { flex: 1; }
+
+/* Encendido se dice con texto y con marco, no solo con color: el
+   color por si solo no lo ve quien no distingue el verde. */
+.sin-ventas.on { border-color: var(--azul); color: var(--azul); font-weight: 700; }

@@ -32,6 +32,7 @@ export const PREGUNTAS: Pregunta[] = [
   P('q9', 9, '¿Hay existencia?', 'existencia_sku', true, { bloque: 'Precios' }),
   P('q10', 10, 'Fecha de caducidad más próxima', 'fecha', false, { bloque: 'Precios' }),
   P('q11', 11, 'Código del producto en promoción', 'codigo_barras', false, { bloque: 'Cierre' }),
+  P('q13', 13, 'Ventas del turno', 'venta', true, { bloque: 'Ventas' }),
   P('q12', 12, 'Firma de quien te atendió', 'firma', true, { bloque: 'Cierre' }),
 ]
 
@@ -49,6 +50,11 @@ export async function bajarFormulario() {
 }
 export async function respuestasGuardadas() { return {} as Record<string, { valor: unknown }> }
 export async function apuntarRespuestas() { /* nada */ }
+
+// Los tickets, en memoria, como la cola de verdad.
+let ventas: unknown[] = []
+export async function ventasGuardadas() { return ventas as never[] }
+export async function apuntarVentas(_id: string, t: unknown[]) { ventas = t }
 // La cola de apuntes, en memoria. Se porta como la de verdad: apuntar
 // guarda, pendientes devuelve lo guardado, y sincronizar NO la vacia,
 // para que la prueba vea exactamente lo que pasa cuando no hay señal.

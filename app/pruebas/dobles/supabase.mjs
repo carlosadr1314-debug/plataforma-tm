@@ -11,6 +11,8 @@ export const estado = {
   fallaSubida: null,     // para probar la cola cuando el bucket dice que no
   upserts: [],           // lo ultimo que llego por upsert, tal cual
   cierres: [],           // updates a visita: el cierre va aparte
+  ventas: [],            // tickets que llegaron a la tabla venta
+  renglones: [],         // lo vendido en cada ticket
   orden: [],             // la secuencia: 'visita', 'respuesta', 'cierre'
 }
 
@@ -25,20 +27,43 @@ export const supabase = {
       upsert(filas) {
         const lista = Array.isArray(filas) ? filas : [filas]
         const hecho = {
-          select() { return { single: async () => {
-            if (estado.falla) return { data: null, error: estado.falla }
-            estado.enviados.push(...lista)
-            estado.orden.push('visita')
-            const it = lista[0].itinerario_id
-            const id = estado.visitaPorItinerario[it] ?? ('v-' + it)
-            estado.visitaPorItinerario[it] = id
-            return { data: { id }, error: null }
-          } } },
+          select() {
+            // .select() se puede terminar con .single() —una visita— o
+            // esperarse tal cual, que devuelve la lista. El doble tiene
+            // que saber las dos, porque las ventas usan la segunda.
+            return {
+              single: async () => {
+                if (estado.falla) return { data: null, error: estado.falla }
+                estado.enviados.push(...lista)
+                estado.orden.push('visita')
+                const it = lista[0].itinerario_id
+                const id = estado.visitaPorItinerario[it] ?? ('v-' + it)
+                estado.visitaPorItinerario[it] = id
+                return { data: { id }, error: null }
+              },
+              then(resolver) {
+                if (estado.falla) {
+                  return Promise.resolve({ data: null, error: estado.falla }).then(resolver)
+                }
+                if (tabla === 'venta') {
+                  estado.ventas.push(...lista)
+                  estado.orden.push('venta')
+                  const filas = lista.map(v => ({ id: 'vta-' + v.id_local, id_local: v.id_local }))
+                  return Promise.resolve({ data: filas, error: null }).then(resolver)
+                }
+                return Promise.resolve({ data: lista, error: null }).then(resolver)
+              },
+            }
+          },
           then(resolver) {
             if (estado.falla) return Promise.resolve({ error: estado.falla }).then(resolver)
             if (tabla === 'respuesta') {
               estado.respuestas.push(...lista)
               estado.orden.push('respuesta')
+            }
+            else if (tabla === 'venta_renglon') {
+              estado.renglones.push(...lista)
+              estado.orden.push('renglones')
             }
             else if (tabla === 'alerta_radio') {
               // Upsert de verdad: la llave es itinerario + salio_en.
@@ -129,4 +154,6 @@ export function reiniciar() {
   estado.upserts = []
   estado.cierres = []
   estado.orden = []
+  estado.ventas = []
+  estado.renglones = []
 }

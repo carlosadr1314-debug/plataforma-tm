@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   bajarFormulario, formularioGuardado, apuntarRespuestas, respuestasGuardadas,
+  apuntarVentas, ventasGuardadas,
   sincronizar, type FormularioGuardado, type Sku,
 } from './compartido/sinSenal'
 import {
-  seMuestra, pendientes as faltantes, soportada,
-  type Pregunta, type Respuestas, type Valor,
+  seMuestra, pendientes as faltantes, soportada, piezasDe,
+  type Pregunta, type Respuestas, type Valor, type TicketLocal,
 } from './compartido/reglasFormulario'
 import {
   guardarFoto, fotosDe, descartarFoto, imagenDe, type FotoPendiente,
@@ -49,6 +50,7 @@ export default function Formulario({ itinerarioId, formularioId, clienteId, onCe
   const [error, setError] = useState('')
   const [desactivado, setDesactivado] = useState(false)
   // Las fotos no viven en respuestas: son archivos con su propia cola.
+  const [tickets, setTickets] = useState<TicketLocal[]>([])
   const [fotos, setFotos] = useState<FotoPendiente[]>([])
   const [tomando, setTomando] = useState(false)
   const [porQuitar, setPorQuitar] = useState<FotoPendiente | null>(null)
@@ -65,8 +67,10 @@ export default function Formulario({ itinerarioId, formularioId, clienteId, onCe
       const yaTomadas = await fotosDe(itinerarioId)
       if (vivo) setFotos(yaTomadas)
 
+      const ventasPrevias = await ventasGuardadas(itinerarioId)
       const previas = await respuestasGuardadas(itinerarioId)
       if (vivo) {
+        setTickets(ventasPrevias)
         const r: Respuestas = {}
         Object.entries(previas).forEach(([k, v]) => { r[k] = v.valor as Valor })
         setRespuestas(r)
@@ -112,7 +116,7 @@ export default function Formulario({ itinerarioId, formularioId, clienteId, onCe
     })
     return m
   }, [fotos])
-  const faltan = faltantes(preguntas, respuestas, idsSku, porPregunta)
+  const faltan = faltantes(preguntas, respuestas, idsSku, porPregunta, tickets.length)
 
   async function capturar(p: Pregunta, archivo: File) {
     if (tomando) return
@@ -126,6 +130,29 @@ export default function Formulario({ itinerarioId, formularioId, clienteId, onCe
       // La foto si sale de inmediato: pesa, y mientras mas pronto
       // empiece, mas probable es que termine antes de salir de la
       // tienda.
+      sincronizar().catch(() => {})
+      return
+    }
+    if (!r.cancelada) setAvisoFoto(r.error)
+  }
+
+  // Los tickets no viven en respuestas sino aparte, porque asi los
+  // guarda la base: cuelgan de la visita, no de la pregunta. La
+  // pregunta solo decide si la pantalla aparece.
+  function guardarTickets(nuevos: TicketLocal[]) {
+    setTickets(nuevos)
+    apuntarVentas(itinerarioId, nuevos).then(mandarPronto).catch(() => {})
+  }
+
+  async function fotoDeTicket(ventaLocal: string, archivo: File) {
+    if (tomando) return
+    setTomando(true)
+    const r = await guardarFoto(archivo, {
+      tipo: 'venta', itinerarioId, clienteId, ventaLocal,
+    })
+    setTomando(false)
+    if (r.ok) {
+      setFotos(await fotosDe(itinerarioId))
       sincronizar().catch(() => {})
       return
     }
@@ -221,6 +248,10 @@ export default function Formulario({ itinerarioId, formularioId, clienteId, onCe
                        falta={faltan.some(x => x.id === p.id)}
                        fotos={fotos.filter(x => x.pregunta_id === p.id)}
                        tomando={tomando}
+                       tickets={tickets}
+                       fotosVenta={fotos}
+                       onTickets={guardarTickets}
+                       onFotoTicket={(local, a) => { void fotoDeTicket(local, a) }}
                        onFoto={a => { void capturar(p, a) }}
                        onQuitarFoto={setPorQuitar}
                        onCambio={v => responder(p, v)} />
@@ -341,6 +372,7 @@ function Fotos({ fotos, tomando, onFoto, onQuitar }: {
 // ---------------------------------------------------------------------
 
 function Campo({ pregunta, valor, skus, falta, fotos, tomando,
+                 tickets, fotosVenta, onTickets, onFotoTicket,
                  onFoto, onQuitarFoto, onCambio }: {
   pregunta: Pregunta
   valor: Valor | undefined
@@ -348,6 +380,10 @@ function Campo({ pregunta, valor, skus, falta, fotos, tomando,
   falta: boolean
   fotos: FotoPendiente[]
   tomando: boolean
+  tickets: TicketLocal[]
+  fotosVenta: FotoPendiente[]
+  onTickets: (t: TicketLocal[]) => void
+  onFotoTicket: (ventaLocal: string, archivo: File) => void
   onFoto: (archivo: File) => void
   onQuitarFoto: (f: FotoPendiente) => void
   onCambio: (v: Valor) => void
@@ -395,6 +431,11 @@ function Campo({ pregunta, valor, skus, falta, fotos, tomando,
             )
           })}
         </div>
+      ) : p.tipo === 'venta' ? (
+        <Ventas tickets={tickets} skus={skus} fotos={fotosVenta} tomando={tomando}
+                sinVentas={valor === false}
+                onTickets={onTickets} onFotoTicket={onFotoTicket}
+                onSinVentas={v => onCambio(v)} />
       ) : p.tipo === 'existencia_sku' || p.tipo === 'precio_sku' ? (
         <PorSku pregunta={p} valor={valor} skus={skus} onCambio={onCambio} />
       ) : p.tipo === 'texto' ? (
@@ -415,6 +456,208 @@ function Campo({ pregunta, valor, skus, falta, fotos, tomando,
         <input id={id} className="campo-texto" type="text"
                value={valor == null ? '' : String(valor)}
                onChange={e => onCambio(e.target.value)} />
+      )}
+    </div>
+  )
+}
+
+/** Un uuid para el ticket, hecho aqui porque sin señal no hay servidor. */
+function nuevoLocal() {
+  const c = globalThis.crypto
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID()
+  return 'tk-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+}
+
+/**
+ * La captura de ventas: una lista de tickets, y cada ticket con sus
+ * productos y su foto.
+ *
+ * EL TICKET ES EL OBJETO, NO LA VENTA SUELTA
+ * Un cliente que se lleva dos botellas genera un papel, no dos. Si
+ * cada producto pidiera su foto, el promotor fotografiaria el mismo
+ * ticket dos veces: el doble de fotos, el doble de peso, y ninguna
+ * forma de saber si son dos ventas o una capturada dos veces.
+ *
+ * EL CERO SE DICE
+ * Un dia sin ventas es un dato. Si no se pudiera decir "no hubo", un
+ * dia flojo y un promotor que nunca abrio esta pantalla se verian
+ * igual, y la pregunta no podria ser obligatoria.
+ */
+function Ventas({ tickets, skus, fotos, tomando, sinVentas,
+                  onTickets, onFotoTicket, onSinVentas }: {
+  tickets: TicketLocal[]
+  skus: Sku[]
+  fotos: FotoPendiente[]
+  tomando: boolean
+  sinVentas: boolean
+  onTickets: (t: TicketLocal[]) => void
+  onFotoTicket: (ventaLocal: string, archivo: File) => void
+  onSinVentas: (v: Valor) => void
+}) {
+  // El ticket que se esta capturando. Su id_local se genera al abrir
+  // el editor y no al guardar, porque la foto se toma con el papel en
+  // la mano —antes de guardar— y necesita saber a que ticket cuelga.
+  const [borrador, setBorrador] = useState<TicketLocal | null>(null)
+  const [cantidades, setCantidades] = useState<Record<string, string>>({})
+  const [folio, setFolio] = useState('')
+
+  const nombreSku = (id: string) =>
+    skus.find(k => k.id === id)?.nombre ?? 'Producto dado de baja'
+  const fotoDe = (local: string) => fotos.find(f => f.venta_local === local)
+
+  if (skus.length === 0) {
+    return <p className="sin-soporte">Este cliente todavía no tiene SKUs en el catálogo.</p>
+  }
+
+  function abrir() {
+    setBorrador({ id_local: nuevoLocal(), folio: null,
+                  capturada_en: new Date().toISOString(), renglones: [] })
+    setCantidades({})
+    setFolio('')
+  }
+
+  function guardar() {
+    if (!borrador) return
+    const renglones = Object.entries(cantidades)
+      .map(([sku_id, txt]) => ({ sku_id, cantidad: Number(txt) }))
+      .filter(r => Number.isFinite(r.cantidad) && r.cantidad > 0)
+    if (renglones.length === 0) return
+    onTickets([...tickets, { ...borrador, folio: folio.trim() || null, renglones }])
+    // Capturar un ticket contesta la pregunta: ya no es "no hubo".
+    onSinVentas(true)
+    setBorrador(null)
+  }
+
+  const piezasBorrador = Object.values(cantidades)
+    .reduce((t, x) => t + (Number(x) || 0), 0)
+
+  return (
+    <div className="ventas">
+      {tickets.length > 0 && (
+        <ul className="tickets">
+          {tickets.map((t, i) => {
+            const f = fotoDe(t.id_local)
+            return (
+              <li key={t.id_local} className="ticket">
+                <div className="ticket-tope">
+                  <span className="ticket-num">Ticket {i + 1}</span>
+                  <span className="ticket-piezas cifras">
+                    {piezasDe(t)} {piezasDe(t) === 1 ? 'pieza' : 'piezas'}
+                  </span>
+                  <button type="button" className="ticket-quitar"
+                          aria-label={`Quitar el ticket ${i + 1}`}
+                          onClick={() => {
+                            const quedan = tickets.filter(x => x.id_local !== t.id_local)
+                            onTickets(quedan)
+                            if (quedan.length === 0) onSinVentas(null)
+                          }}>
+                    <span aria-hidden="true">×</span>
+                  </button>
+                </div>
+
+                <ul className="ticket-renglones">
+                  {t.renglones.map(r => (
+                    <li key={r.sku_id}>
+                      <span>{nombreSku(r.sku_id)}</span>
+                      <span className="cifras">× {r.cantidad}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                {t.folio && <p className="ticket-folio cifras">Folio {t.folio}</p>}
+
+                {f ? (
+                  <p className="ticket-foto-ok">
+                    Foto {f.subida ? 'entregada' : 'guardada en el teléfono'}
+                  </p>
+                ) : (
+                  <label className={'btn sec etiqueta-camara ticket-foto' + (tomando ? ' ocupado' : '')}>
+                    {tomando ? 'Guardando la foto…' : 'FOTO DEL TICKET'}
+                    <input type="file" accept="image/*" capture="environment"
+                           className="oculto-visualmente" disabled={tomando}
+                           onChange={e => {
+                             const a = e.target.files?.[0]
+                             e.target.value = ''
+                             if (a) onFotoTicket(t.id_local, a)
+                           }} />
+                  </label>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      {borrador ? (
+        <div className="ticket-nuevo">
+          <h3 className="ticket-nuevo-titulo">Ticket nuevo</h3>
+
+          <label className="ticket-folio-campo">
+            <span>Folio del ticket (opcional)</span>
+            <input className="campo-texto cifras" type="text" inputMode="numeric"
+                   value={folio} onChange={e => setFolio(e.target.value)} />
+          </label>
+
+          <ul className="skus">
+            {skus.map(k => (
+              <li key={k.id} className="sku">
+                <div className="sku-nombre">
+                  <span className="sku-codigo cifras">{k.codigo}</span>
+                  <span className="sku-texto">{k.nombre}</span>
+                </div>
+                <input className="campo-texto precio cifras" type="text"
+                       inputMode="numeric" placeholder="0"
+                       aria-label={`Piezas vendidas de ${k.nombre}`}
+                       value={cantidades[k.id] ?? ''}
+                       onChange={e => setCantidades(c =>
+                         ({ ...c, [k.id]: e.target.value }))} />
+              </li>
+            ))}
+          </ul>
+
+          {/* La foto se puede tomar con el ticket todavia en la mano,
+              antes de guardarlo: su id ya existe desde que se abrio
+              este editor. */}
+          {fotoDe(borrador.id_local) ? (
+            <p className="ticket-foto-ok">Foto guardada</p>
+          ) : (
+            <label className={'btn sec etiqueta-camara ticket-foto' + (tomando ? ' ocupado' : '')}>
+              {tomando ? 'Guardando la foto…' : 'FOTO DEL TICKET'}
+              <input type="file" accept="image/*" capture="environment"
+                     className="oculto-visualmente" disabled={tomando}
+                     onChange={e => {
+                       const a = e.target.files?.[0]
+                       e.target.value = ''
+                       if (a) onFotoTicket(borrador.id_local, a)
+                     }} />
+            </label>
+          )}
+
+          <div className="ticket-acciones">
+            <button type="button" className="btn sec"
+                    onClick={() => setBorrador(null)}>CANCELAR</button>
+            <button type="button" className="btn" disabled={piezasBorrador <= 0}
+                    onClick={guardar}>
+              GUARDAR TICKET
+            </button>
+          </div>
+          {piezasBorrador <= 0 && (
+            <p className="ayuda">Anota cuántas piezas se vendieron de al menos un producto.</p>
+          )}
+        </div>
+      ) : (
+        <button type="button" className="btn bloque" onClick={abrir}>
+          {tickets.length ? 'AGREGAR OTRO TICKET' : 'AGREGAR TICKET'}
+        </button>
+      )}
+
+      {tickets.length === 0 && !borrador && (
+        <button type="button"
+                className={'btn sec bloque sin-ventas' + (sinVentas ? ' on' : '')}
+                aria-pressed={sinVentas}
+                onClick={() => onSinVentas(sinVentas ? null : false)}>
+          {sinVentas ? 'HOY NO HUBO VENTAS ✓' : 'HOY NO HUBO VENTAS'}
+        </button>
       )}
     </div>
   )

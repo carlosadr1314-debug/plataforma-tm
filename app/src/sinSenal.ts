@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { supabase } from './supabase'
 import { subirFotos, cuantasFotosFaltan } from './fotos'
-import { filaDeRespuesta, type Pregunta, type Valor } from './reglasFormulario'
+import { filaDeRespuesta, type Pregunta, type Valor,
+         type TicketLocal } from './reglasFormulario'
 
 // =====================================================================
 // Trabajar sin señal
@@ -37,6 +38,11 @@ const LLAVE_RESPUESTAS = 'tm.respuestas.pendientes'
 // la lista de pendientes, y si la pantalla leyera de ahi, el
 // formulario se veria vacio justo despues de guardarse bien.
 const LLAVE_RESP_ESTADO = 'tm.respuestas.estado'
+// Los tickets de venta. Mismo reparto que las respuestas: el estado
+// es lo que el promotor capturo y sigue siendo cierto despues de
+// mandarlo; los pendientes son lo que falta por salir.
+const LLAVE_VENTAS_ESTADO = 'tm.ventas.estado'
+const LLAVE_VENTAS = 'tm.ventas.pendientes'
 const LLAVE_FORMULARIOS = 'tm.formularios'
 const LLAVE_NOMBRE = 'tm.nombre'
 // Lo que el servidor NO acepto. Ver abajo por que no se tira.
@@ -70,6 +76,7 @@ export type Pendientes = Record<string, CamposVisita>
 export type Rechazo = {
   campos: CamposVisita
   respuestas: Record<string, RespuestaLocal> | null
+  ventas?: TicketLocal[] | null
   error: string
   intentos: number
   cuando: string
@@ -89,6 +96,9 @@ const TOPE_INTENTOS = 5
 /** Lo capturado de un formulario: pregunta -> tipo y valor. */
 export type RespuestaLocal = { tipo: Pregunta['tipo']; valor: Valor }
 export type RespuestasPorVisita = Record<string, Record<string, RespuestaLocal>>
+
+/** Los tickets de cada visita, por itinerario. */
+export type VentasPorVisita = Record<string, TicketLocal[]>
 
 // AsyncStorage no es transaccional: la pantalla y el sincronizador
 // escriben en la misma llave y se pisarian.
@@ -329,6 +339,48 @@ export function olvidarRespuestas(itinerarioId: string) {
   })
 }
 
+// ---------------------------------------------------------------------
+// Los tickets de venta
+//
+// No cuelgan de una pregunta sino de la visita, porque asi los guarda
+// la base: venta.visita_id. La pregunta de tipo 'venta' solo decide
+// si la pantalla aparece. Lo que SI queda en respuesta es la marca de
+// "no hubo ventas", que es un dato y no un formulario a medias.
+// ---------------------------------------------------------------------
+
+/** Los tickets de esa visita, hayan salido o no. */
+export function ventasGuardadas(itinerarioId: string) {
+  return enFila(async () => {
+    const v = await leerJson<VentasPorVisita>(LLAVE_VENTAS_ESTADO, {})
+    return v[itinerarioId] ?? []
+  })
+}
+
+/**
+ * Apunta los tickets de esa visita. Se manda la lista COMPLETA, no
+ * uno a uno: el promotor puede borrar un ticket que capturo mal, y
+ * con un apunte incremental no habria forma de decirlo.
+ */
+export function apuntarVentas(itinerarioId: string, tickets: TicketLocal[]) {
+  return enFila(async () => {
+    const e = await leerJson<VentasPorVisita>(LLAVE_VENTAS_ESTADO, {})
+    e[itinerarioId] = tickets
+    await guardarJson(LLAVE_VENTAS_ESTADO, e)
+
+    const v = await leerJson<VentasPorVisita>(LLAVE_VENTAS, {})
+    v[itinerarioId] = tickets
+    await guardarJson(LLAVE_VENTAS, v)
+  })
+}
+
+export function olvidarVentas(itinerarioId: string) {
+  return enFila(async () => {
+    const e = await leerJson<VentasPorVisita>(LLAVE_VENTAS_ESTADO, {})
+    delete e[itinerarioId]
+    await guardarJson(LLAVE_VENTAS_ESTADO, e)
+  })
+}
+
 /**
  * Intenta entregar lo pendiente. Devuelve cuantas visitas quedaron sin
  * salir: cero significa que todo llego.
@@ -337,6 +389,7 @@ export function sincronizar(): Promise<number> {
   const faltan = enFila(async () => {
     const visitas = await leerJson<Pendientes>(LLAVE_PENDIENTES, {})
     const respuestas = await leerJson<RespuestasPorVisita>(LLAVE_RESPUESTAS, {})
+    const ventas = await leerJson<VentasPorVisita>(LLAVE_VENTAS, {})
     const rechazos = await leerJson<Rechazos>(LLAVE_RECHAZOS, {})
 
     // Lo apartado se vuelve a intentar, pero no para siempre: puede
@@ -345,9 +398,12 @@ export function sincronizar(): Promise<number> {
       if (r.intentos >= TOPE_INTENTOS) continue
       if (!visitas[k]) visitas[k] = r.campos
       if (r.respuestas && !respuestas[k]) respuestas[k] = r.respuestas
+      if (r.ventas && !ventas[k]) ventas[k] = r.ventas
     }
 
-    const itinerarios = [...new Set([...Object.keys(visitas), ...Object.keys(respuestas)])]
+    const itinerarios = [...new Set([...Object.keys(visitas),
+                                     ...Object.keys(respuestas),
+                                     ...Object.keys(ventas)])]
     if (itinerarios.length === 0) return Object.keys(rechazos).length
 
     for (const k of itinerarios) {
@@ -367,7 +423,7 @@ export function sincronizar(): Promise<number> {
         // una sola defensa.
         const campos = { ...visitas[k] }
         const cierre: CamposVisita | null =
-          respuestas[k] && campos.check_out != null
+          (respuestas[k] || ventas[k]) && campos.check_out != null
             ? { itinerario_id: campos.itinerario_id,
                 estado: campos.estado, check_out: campos.check_out }
             : null
@@ -390,12 +446,17 @@ export function sincronizar(): Promise<number> {
           rechazos[k] = {
             campos: visitas[k],
             respuestas: respuestas[k] ?? yaRechazado?.respuestas ?? null,
+            // Los tickets se apartan junto con lo demas de esa visita:
+            // si la llegada no entro, lo vendido no tiene de donde
+            // colgar, y tiene que viajar con ella cuando se reintente.
+            ventas: ventas[k] ?? yaRechazado?.ventas ?? null,
             error: error.message ?? 'el servidor no lo aceptó',
             intentos: (yaRechazado?.intentos ?? 0) + 1,
             cuando: new Date().toISOString(),
           }
           delete visitas[k]
           delete respuestas[k]
+          delete ventas[k]
           continue
         }
 
@@ -409,7 +470,7 @@ export function sincronizar(): Promise<number> {
         delete rechazos[k]
       }
 
-      if (!respuestas[k]) continue
+      if (!respuestas[k] && !ventas[k]) continue
 
       // 2. Si la visita ya estaba sincronizada de antes, hay que
       //    preguntar su id: el telefono solo conoce el itinerario.
@@ -423,35 +484,120 @@ export function sincronizar(): Promise<number> {
         if (!visitaId) continue
       }
 
-      const filas = Object.entries(respuestas[k]).map(([preguntaId, r]) => ({
-        visita_id: visitaId,
-        ...filaDeRespuesta({ id: preguntaId, tipo: r.tipo } as Pregunta, r.valor),
-      }))
+      if (respuestas[k]) {
+        const filas = Object.entries(respuestas[k]).map(([preguntaId, r]) => ({
+          visita_id: visitaId,
+          ...filaDeRespuesta({ id: preguntaId, tipo: r.tipo } as Pregunta, r.valor),
+        }))
 
-      const { error } = await supabase.from('respuesta')
-        .upsert(filas, { onConflict: 'visita_id,pregunta_id' })
+        const { error } = await supabase.from('respuesta')
+          .upsert(filas, { onConflict: 'visita_id,pregunta_id' })
 
-      if (error && esDeRed(error)) break
+        if (error && esDeRed(error)) break
 
-      if (error) {
-        // Mismo criterio que con la visita: un formulario que el
-        // servidor rechaza es media jornada de captura. Se aparta, no
-        // se tira.
-        const yaRechazado = rechazos[k]
-        rechazos[k] = {
-          campos: yaRechazado?.campos ?? visitas[k] ?? {},
-          respuestas: respuestas[k],
-          error: error.message ?? 'el servidor no aceptó las respuestas',
-          intentos: (yaRechazado?.intentos ?? 0) + 1,
-          cuando: new Date().toISOString(),
+        if (error) {
+          // Mismo criterio que con la visita: un formulario que el
+          // servidor rechaza es media jornada de captura. Se aparta, no
+          // se tira.
+          const yaRechazado = rechazos[k]
+          rechazos[k] = {
+            campos: yaRechazado?.campos ?? visitas[k] ?? {},
+            respuestas: respuestas[k],
+            ventas: ventas[k] ?? yaRechazado?.ventas ?? null,
+            error: error.message ?? 'el servidor no aceptó las respuestas',
+            intentos: (yaRechazado?.intentos ?? 0) + 1,
+            cuando: new Date().toISOString(),
+          }
+          delete respuestas[k]
+          delete ventas[k]
+          continue
         }
+
         delete respuestas[k]
-        continue
       }
 
-      delete respuestas[k]
+      // 3. Los tickets de venta.
+      //
+      // Van en dos viajes y no en uno por ticket: primero TODOS los
+      // tickets, que vuelven con su id, y luego TODOS los renglones.
+      // Un promotor hace diez o quince ventas al dia; a un viaje por
+      // ticket serian treinta idas y vueltas por visita, y sin señal
+      // eso es la diferencia entre sincronizar y no sincronizar.
+      //
+      // El upsert va por id_local —el uuid que genero el telefono—
+      // para que un reintento no duplique el ticket.
+      if (ventas[k] && ventas[k].length > 0) {
+        const tickets = ventas[k].map(t => ({
+          visita_id: visitaId,
+          id_local: t.id_local,
+          folio: t.folio ?? null,
+          capturada_en: t.capturada_en,
+        }))
 
-      // 3. Ya entregado lo de adentro, ahora si se cierra la visita.
+        const { data: puestos, error: eVenta } = await supabase.from('venta')
+          .upsert(tickets, { onConflict: 'id_local' })
+          .select('id,id_local')
+
+        if (eVenta && esDeRed(eVenta)) break
+
+        if (eVenta) {
+          const yaRechazado = rechazos[k]
+          rechazos[k] = {
+            campos: yaRechazado?.campos ?? visitas[k] ?? {},
+            respuestas: yaRechazado?.respuestas ?? null,
+            ventas: ventas[k],
+            error: eVenta.message ?? 'el servidor no aceptó las ventas',
+            intentos: (yaRechazado?.intentos ?? 0) + 1,
+            cuando: new Date().toISOString(),
+          }
+          delete ventas[k]
+          continue
+        }
+
+        // De id_local a id, para colgarle los renglones.
+        const porLocal = new Map<string, string>()
+        for (const v of (puestos ?? []) as { id: string; id_local: string }[]) {
+          porLocal.set(v.id_local, v.id)
+        }
+
+        const renglones = ventas[k].flatMap(t => {
+          const ventaId = porLocal.get(t.id_local)
+          if (!ventaId) return []
+          return t.renglones.map(r => ({
+            venta_id: ventaId,
+            sku_id: r.sku_id,
+            cantidad: r.cantidad,
+            precio_unitario: r.precio_unitario ?? null,
+          }))
+        })
+
+        if (renglones.length > 0) {
+          const { error: eRen } = await supabase.from('venta_renglon')
+            .upsert(renglones, { onConflict: 'venta_id,sku_id' })
+
+          if (eRen && esDeRed(eRen)) break
+
+          if (eRen) {
+            const yaRechazado = rechazos[k]
+            rechazos[k] = {
+              campos: yaRechazado?.campos ?? visitas[k] ?? {},
+              respuestas: yaRechazado?.respuestas ?? null,
+              ventas: ventas[k],
+              error: eRen.message ?? 'el servidor no aceptó los productos vendidos',
+              intentos: (yaRechazado?.intentos ?? 0) + 1,
+              cuando: new Date().toISOString(),
+            }
+            delete ventas[k]
+            continue
+          }
+        }
+
+        delete ventas[k]
+      } else {
+        delete ventas[k]
+      }
+
+      // 4. Ya entregado lo de adentro, ahora si se cierra la visita.
       if (visitas[k] && visitas[k].check_out != null) {
         const { error: eCierre } = await supabase.from('visita')
           .update({ ...visitas[k], sincronizada_en: new Date().toISOString() })
@@ -464,6 +610,7 @@ export function sincronizar(): Promise<number> {
           rechazos[k] = {
             campos: visitas[k],
             respuestas: yaRechazado?.respuestas ?? null,
+            ventas: yaRechazado?.ventas ?? null,
             error: eCierre.message ?? 'el servidor no aceptó el cierre',
             intentos: (yaRechazado?.intentos ?? 0) + 1,
             cuando: new Date().toISOString(),
@@ -480,10 +627,11 @@ export function sincronizar(): Promise<number> {
 
     await guardarJson(LLAVE_PENDIENTES, visitas)
     await guardarJson(LLAVE_RESPUESTAS, respuestas)
+    await guardarJson(LLAVE_VENTAS, ventas)
     await guardarJson(LLAVE_RECHAZOS, rechazos)
 
     return Object.keys(visitas).length + Object.keys(respuestas).length
-         + Object.keys(rechazos).length
+         + Object.keys(ventas).length + Object.keys(rechazos).length
   })
   // Las fotos van DESPUES y fuera del candado, por dos razones. Una:
   // la ruta dentro del bucket lleva el id de la visita, asi que la

@@ -37,11 +37,53 @@ const PREFIJO_IMAGEN = 'tm.foto.'
 const TOPE_INTENTOS = 8
 const LADO_LARGO = 1280
 const CALIDAD = 0.6
+
+// El ticket se trata distinto al anaquel, porque no es la misma
+// imagen. Un anaquel son formas grandes y color; un ticket son trazos
+// negros finos sobre papel blanco, y ahi el ajuste de siempre es el
+// peor de los dos mundos: pesado de mas y borroso para lo que importa,
+// que son los numeros.
+//
+// Medido contra un ticket de verdad, de 3024x4032 salido de un
+// telefono:
+//
+//   1280 color JPEG 0.6  ... 97 kB   <- el ajuste de siempre
+//   1600 color WebP 0.6  ... 87 kB   <- este
+//   1600 gris  WebP 0.6  ... 83 kB
+//
+// O sea que WebP a 1600 pesa MENOS que lo de antes y trae 1.56 veces
+// mas resolucion. La escala de grises ahorraba otros 4 kB y se
+// descarto: no paga el codigo ni el riesgo de dejar en blanco y negro
+// una foto que si necesitaba color.
+const LADO_TICKET = 1600
+const CALIDAD_TICKET = 0.6
 /** Supabase rechaza arriba de 5 MB. Si una reducida llega ahi, algo salio mal. */
 const TOPE_BYTES = 5 * 1024 * 1024
 
 export type TipoFoto =
   | 'pregunta' | 'inicio_visita' | 'regreso_comida' | 'salida_anticipada'
+  | 'venta'
+
+/**
+ * Si este navegador sabe GENERAR WebP, no solo leerlo.
+ *
+ * Se pregunta en vez de suponer. WebP comprime texto mucho mejor que
+ * JPEG, pero los Safari viejos lo leen y no lo escriben, y ahi
+ * toDataURL devuelve un PNG disfrazado —que pesaria el triple— sin
+ * avisar de nada. La prueba es mirar lo que de verdad salio.
+ *
+ * Se resuelve una sola vez: no cambia a media jornada.
+ */
+let sabeWebp: boolean | null = null
+function hayWebp(): boolean {
+  if (sabeWebp !== null) return sabeWebp
+  try {
+    const l = document.createElement('canvas')
+    l.width = 1; l.height = 1
+    sabeWebp = l.toDataURL('image/webp').startsWith('data:image/webp')
+  } catch { sabeWebp = false }
+  return sabeWebp
+}
 
 export type FotoPendiente = {
   id: string
@@ -50,6 +92,8 @@ export type FotoPendiente = {
   pregunta_id: string | null
   cliente_id: string | null
   jornada_id: string | null
+  /** El id_local del ticket, para las fotos de venta. */
+  venta_local?: string | null
   /** Llave del base64 en el almacen, no una ruta de disco. */
   archivo: string
   bytes: number
@@ -110,6 +154,11 @@ export type Donde =
   | { tipo: 'inicio_visita'; itinerarioId: string; clienteId: string }
   | { tipo: 'regreso_comida'; jornadaId: string }
   | { tipo: 'salida_anticipada'; jornadaId: string }
+  // La foto del ticket. Viaja con el id_local del ticket y NO con su
+  // id de servidor, porque cuando se toma el ticket todavia no existe
+  // alla: las fotos suben despues que los datos. El id se resuelve al
+  // subir, igual que ya se resuelve el de la visita.
+  | { tipo: 'venta'; itinerarioId: string; clienteId: string; ventaLocal: string }
 
 // ---------------------------------------------------------------------
 // NO HAY UNA FUNCION QUE ABRA LA CAMARA, Y ES A PROPOSITO
@@ -170,10 +219,11 @@ async function aLienzo(archivo: Blob): Promise<{ ancho: number; alto: number; di
  * cuentas, y equivocarse aqui se ve hasta que en la oficina abren una
  * foto de 4 MB o un anaquel acostado.
  */
-export async function reducir(archivo: Blob): Promise<string> {
+export async function reducir(archivo: Blob, tipo?: TipoFoto): Promise<string> {
+  const ticket = tipo === 'venta'
   const img = await aLienzo(archivo)
   const lado = Math.max(img.ancho, img.alto) || 1
-  const escala = Math.min(1, LADO_LARGO / lado)
+  const escala = Math.min(1, (ticket ? LADO_TICKET : LADO_LARGO) / lado)
   const ancho = Math.max(1, Math.round(img.ancho * escala))
   const alto = Math.max(1, Math.round(img.alto * escala))
 
@@ -186,7 +236,8 @@ export async function reducir(archivo: Blob): Promise<string> {
 
   // toDataURL y no toBlob: lo que se guarda es texto, porque el almacen
   // es el mismo que usa AsyncStorage y ahi solo caben cadenas.
-  return lienzo.toDataURL('image/jpeg', CALIDAD)
+  if (ticket && hayWebp()) return lienzo.toDataURL('image/webp', CALIDAD_TICKET)
+  return lienzo.toDataURL('image/jpeg', ticket ? CALIDAD_TICKET : CALIDAD)
 }
 
 /** Cuanto pesa de verdad un base64, sin contar el encabezado. */
@@ -226,7 +277,7 @@ export async function guardarFoto(archivo: Blob, datos: Donde & {
 }): Promise<ResultadoFoto> {
   let dataUrl: string
   try {
-    dataUrl = await reducir(archivo)
+    dataUrl = await reducir(archivo, datos.tipo)
   } catch {
     return { ok: false, cancelada: false,
       error: 'No se pudo procesar la foto. Inténtalo otra vez.' }
@@ -263,6 +314,7 @@ export async function guardarFoto(archivo: Blob, datos: Donde & {
     pregunta_id: datos.tipo === 'pregunta' ? datos.preguntaId : null,
     cliente_id: deJornada ? null : datos.clienteId,
     jornada_id: deJornada ? datos.jornadaId : null,
+    venta_local: datos.tipo === 'venta' ? datos.ventaLocal : null,
     archivo: llave,
     bytes,
     lat: datos.lat ?? null,
@@ -431,6 +483,7 @@ export function subirFotos(): Promise<number> {
 
       let ruta: string | null = null
       let visitaId: string | null = null
+      let ventaId: string | null = null
 
       if (f.jornada_id) {
         ruta = `${organizacion}/jornada/${f.jornada_id}/${id}.jpg`
@@ -443,6 +496,19 @@ export function subirFotos(): Promise<number> {
         }
         visitaId = visitas.get(f.itinerario_id) ?? null
         if (!visitaId) continue                // la visita aun no sale; esta espera
+
+        // La del ticket necesita ademas a que ticket cuelga. Si la
+        // venta todavia no sale, la foto espera igual que esperaria a
+        // la visita: no se tira ni se cuelga de cualquier cosa.
+        if (f.tipo === 'venta') {
+          if (!f.venta_local) { delete l[id]; continue }
+          const { data, error } = await supabase.from('venta')
+            .select('id').eq('id_local', f.venta_local).maybeSingle()
+          if (error) { cortar = true; continue }
+          ventaId = data?.id ?? null
+          if (!ventaId) continue
+        }
+
         ruta = `${organizacion}/${f.cliente_id}/${visitaId}/${id}.jpg`
       } else {
         // No cuelga de nada: no deberia existir, y reintentarla no la
@@ -483,6 +549,7 @@ export function subirFotos(): Promise<number> {
 
       const { error: errRenglon } = await supabase.from('evidencia').insert({
         visita_id: visitaId,
+        venta_id: ventaId,
         jornada_id: f.jornada_id,
         tipo: f.tipo,
         pregunta_id: f.pregunta_id,

@@ -3,7 +3,8 @@
 
 import { apuntar, pendientes, sincronizar, guardarRuta, rutaGuardada,
          apuntarRespuestas, respuestasGuardadas, olvidarRespuestas,
-         rechazados } from '../src/sinSenal.ts'
+         rechazados, apuntarVentas, ventasGuardadas,
+         olvidarVentas } from '../src/sinSenal.ts'
 import { estado, reiniciar } from './dobles/supabase.mjs'
 
 let ok = 0, mal = 0
@@ -153,6 +154,61 @@ function afirmar(que: string, cierto: boolean) {
   afirmar('el cierre si llego, completo', estado.cierres.length === 1 &&
           estado.cierres[0].check_out === 'T23')
   afirmar('y la respuesta tambien', estado.respuestas.length === 1)
+
+  console.log('--- los tickets de venta ---')
+  reiniciar()
+  const ticket = (local: string, renglones: {sku_id: string, cantidad: number}[]) => ({
+    id_local: local, folio: 'F-' + local, capturada_en: 'T30', renglones,
+  })
+  await apuntar('it-30', { estado: 'en_curso', check_in: 'T30' })
+  await apuntarVentas('it-30', [
+    ticket('tk-1', [{ sku_id: 'sku-A', cantidad: 2 }, { sku_id: 'sku-B', cantidad: 1 }]),
+    ticket('tk-2', [{ sku_id: 'sku-A', cantidad: 5 }]),
+  ])
+  await apuntar('it-30', { estado: 'completada', check_out: 'T31' })
+  quedan = await sincronizar()
+
+  afirmar('no queda nada pendiente', quedan === 0)
+  afirmar('los dos tickets salieron en UN viaje', estado.ventas.length === 2)
+  afirmar('y sus tres renglones en otro', estado.renglones.length === 3)
+  afirmar('el ticket viaja con su id_local, para no duplicarse',
+          estado.ventas[0].id_local === 'tk-1')
+  afirmar('los renglones cuelgan del ticket que les toca',
+          estado.renglones.filter(r => r.venta_id === 'vta-tk-1').length === 2)
+  afirmar('con la cantidad capturada',
+          estado.renglones.find(r => r.venta_id === 'vta-tk-2')?.cantidad === 5)
+  afirmar('el orden fue visita, ventas, renglones y hasta el final el cierre',
+          estado.orden.join('>') === 'visita>venta>renglones>cierre')
+  afirmar('la visita NO llego cerrada', estado.enviados[0].check_out === undefined)
+
+  console.log('--- y lo capturado se sigue viendo despues de mandarlo ---')
+  afirmar('los dos tickets siguen en el telefono',
+          (await ventasGuardadas('it-30')).length === 2)
+  await olvidarVentas('it-30')
+  afirmar('al cerrar la visita si se sueltan',
+          (await ventasGuardadas('it-30')).length === 0)
+
+  console.log('--- una venta rechazada se aparta, NO se tira ---')
+  reiniciar()
+  await apuntar('it-31', { estado: 'en_curso', check_in: 'T32' })
+  await apuntarVentas('it-31', [ticket('tk-9', [{ sku_id: 'sku-A', cantidad: 3 }])])
+  estado.falla = { message: 'violates foreign key constraint "venta_renglon_sku_id_fkey"' }
+  await sincronizar()
+
+  const apartadasV = await rechazados()
+  afirmar('queda apartada, no perdida', Object.keys(apartadasV).length === 1)
+  afirmar('con los tickets adentro', apartadasV['it-31'].ventas?.length === 1)
+  afirmar('y el renglon que capturo el promotor',
+          apartadasV['it-31'].ventas?.[0].renglones[0].cantidad === 3)
+  afirmar('lo capturado sigue a la vista en el telefono',
+          (await ventasGuardadas('it-31')).length === 1)
+
+  console.log('--- y si el defecto se corrige, entran solas ---')
+  estado.falla = null
+  quedan = await sincronizar()
+  afirmar('ya no queda nada apartado', quedan === 0)
+  afirmar('el ticket si llego', estado.ventas.length === 1)
+  afirmar('con su renglon', estado.renglones.length === 1)
 
   console.log('--- la ruta guardada es solo la de hoy ---')
   estado.falla = null
