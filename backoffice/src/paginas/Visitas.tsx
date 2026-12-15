@@ -57,6 +57,26 @@ type Respuesta = {
  * dibujar. Si llegara algo que no tiene esa forma, se devuelve null y
  * la respuesta se muestra como texto, que es mejor que una caja rota.
  */
+/** Un ticket con lo que se vendio en el. */
+type Venta = {
+  id: string
+  folio: string | null
+  capturada_en: string | null
+  venta_renglon: { sku_id: string; cantidad: number; precio_unitario: number | null }[]
+}
+
+const piezasDe = (v: Venta) =>
+  v.venta_renglon.reduce((t, r) => t + (Number(r.cantidad) || 0), 0)
+
+const importeDe = (v: Venta) => {
+  // Solo se suma si TODOS los renglones traen precio. Un total a
+  // medias se leeria como la venta completa y seria peor que no
+  // poner nada.
+  if (v.venta_renglon.some(r => r.precio_unitario == null)) return null
+  return v.venta_renglon.reduce(
+    (t, r) => t + Number(r.cantidad) * Number(r.precio_unitario), 0)
+}
+
 type Firma = { w: number; h: number; t: string[] }
 function leerFirma(v: unknown): Firma | null {
   if (typeof v !== 'string' || v === '') return null
@@ -72,6 +92,7 @@ const esMapaSku = (v: unknown): v is Record<string, number | boolean> =>
 
 type Foto = {
   id: string; storage_path: string; bytes: number | null
+  venta_id?: string | null
   lat: number | null; lng: number | null; tomada_en: string | null
   tipo: string
   pregunta: { texto: string } | null
@@ -117,6 +138,7 @@ export default function Visitas() {
   const [respuestas, setRespuestas] = useState<Respuesta[]>([])
   const [opciones, setOpciones] = useState<Record<string, string>>({})
   const [skus, setSkus] = useState<Record<string, string>>({})
+  const [ventas, setVentas] = useState<Venta[]>([])
   const [fotos, setFotos] = useState<Foto[]>([])
   const [verFoto, setVerFoto] = useState<Foto | null>(null)
   const [cargandoDet, setCargandoDet] = useState(false)
@@ -149,7 +171,7 @@ export default function Visitas() {
   useEffect(() => { cargar() }, [cargar])
 
   async function abrir(p: Parada) {
-    setSel(p); setRespuestas([]); setFotos([])
+    setSel(p); setRespuestas([]); setFotos([]); setVentas([])
     const v = unaVisita(p.visita)
     // Una parada sin registro no tiene nada que traer.
     if (!v) { setCargandoDet(false); return }
@@ -169,6 +191,16 @@ export default function Visitas() {
       if (Array.isArray(r.valor_opcion)) ids.push(...r.valor_opcion)
       else if (esMapaSku(r.valor_opcion)) idsSku.push(...Object.keys(r.valor_opcion))
     })
+    // Los tickets de esa visita, con lo que se vendio en cada uno.
+    const { data: vts } = await supabase.from('venta')
+      .select('id,folio,capturada_en,venta_renglon(sku_id,cantidad,precio_unitario)')
+      .eq('visita_id', v.id).order('capturada_en')
+    const tickets = ((vts as any) ?? []) as Venta[]
+    setVentas(tickets)
+    // Sus SKU se buscan junto con los de las respuestas, en una sola
+    // consulta: es el mismo catalogo.
+    tickets.forEach(t => t.venta_renglon.forEach(r => idsSku.push(r.sku_id)))
+
     if (idsSku.length) {
       // De la tabla sku, no de producto. El catalogo tiene tres
       // niveles —producto, subproducto, sku— y lo que el promotor
@@ -192,7 +224,7 @@ export default function Visitas() {
     }
 
     const { data: ev } = await supabase.from('evidencia')
-      .select('id,storage_path,bytes,lat,lng,tomada_en,tipo,pregunta:pregunta_id(texto)')
+      .select('id,storage_path,bytes,lat,lng,tomada_en,tipo,venta_id,pregunta:pregunta_id(texto)')
       .eq('visita_id', v.id).order('tomada_en')
     const archivos = ((ev as any) ?? []) as Foto[]
 
@@ -478,6 +510,62 @@ export default function Visitas() {
               <p className="nota-panel">Cargando detalle…</p>
             ) : (
               <>
+                {ventas.length > 0 && (
+                  <div className="det-bloque">
+                    <h4>
+                      Ventas del turno
+                      {' · '}
+                      <span className="num">
+                        {ventas.reduce((t, v) => t + piezasDe(v), 0)} piezas
+                      </span>
+                      {' en '}
+                      {ventas.length === 1 ? '1 ticket' : `${ventas.length} tickets`}
+                    </h4>
+                    {ventas.map((v, i) => {
+                      const foto = fotos.find(f => f.venta_id === v.id)
+                      const total = importeDe(v)
+                      return (
+                        <div className="resp" key={v.id}>
+                          <div className="p">
+                            Ticket {i + 1}
+                            {v.folio && <> · folio <span className="num">{v.folio}</span></>}
+                          </div>
+                          <table className="resp-sku">
+                            <tbody>
+                              {v.venta_renglon.map(r => (
+                                <tr key={r.sku_id}>
+                                  <td>{skus[r.sku_id] ?? 'Producto dado de baja'}</td>
+                                  <td className="num">
+                                    {r.cantidad}
+                                    {r.precio_unitario != null &&
+                                      <> · {pesos(Number(r.precio_unitario))}</>}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                          {total != null && (
+                            <div className="venta-total num">Total {pesos(total)}</div>
+                          )}
+                          {/* La evidencia del ticket va junto al ticket y no
+                              revuelta con las fotos de anaquel: lo que se
+                              revisa aqui es si ESA venta tiene su papel. */}
+                          {foto ? (
+                            foto.url
+                              ? <a href={foto.url} target="_blank" rel="noreferrer"
+                                   className="venta-foto">
+                                  <img src={foto.url} alt={`Ticket ${i + 1}`} />
+                                </a>
+                              : <div className="venta-sin-foto">Foto no disponible</div>
+                          ) : (
+                            <div className="venta-sin-foto">Sin foto del ticket</div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+
                 {respuestas.length > 0 && (
                   <div className="det-bloque">
                     <h4>Respuestas del formulario</h4>
